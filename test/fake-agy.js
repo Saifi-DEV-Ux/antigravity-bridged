@@ -18,12 +18,14 @@ const isFollowup = /follow-up/i.test(prompt);
 if (process.env.FAKE_AGY_FAIL) { console.error('simulated failure'); process.exit(3); }
 const delay = Number(process.env.FAKE_AGY_DELAY_MS || 0);
 const emit = (o) => { if (streaming) console.log(JSON.stringify(o)); };
+// Like the real agy on macOS: report paths in their real (symlink-resolved) form.
+const here = process.env.FAKE_AGY_REALPATH ? fs.realpathSync(process.cwd()) : process.cwd();
 const step = (i, extra) => emit({ event: 'step_update', step_update: { conversation_id: conv, step_index: i, ...extra } });
 
 emit({ event: 'init', conversation_id: conv, init: { cwd: process.cwd(), tools: ['write_to_file'], permission_mode: 'request-review' } });
 step(0, { state: 'DONE', step_type: 'user_input' });
 step(1, { state: 'DONE', step_type: 'agent_response', duration_seconds: 0.1 });
-step(2, { state: 'ACTIVE', step_type: 'tool', tool_name: 'write_to_file', tool_info: { name: 'write_to_file', parameters: { Path: path.join(process.cwd(), 'app.txt') } } });
+step(2, { state: 'ACTIVE', step_type: 'tool', tool_name: 'write_to_file', tool_info: { name: 'write_to_file', parameters: { Path: path.join(here, 'app.txt') } } });
 
 setTimeout(() => {
   fs.appendFileSync('app.txt', isFollowup ? 'fixed\n' : 'hello\n');
@@ -34,7 +36,7 @@ setTimeout(() => {
     if (isFollowup) fs.appendFileSync(report, '\n## Follow-up 2\nFixed it.\n');
     else fs.writeFileSync(report, '## Summary\nCreated app.txt\n');
   }
-  step(2, { state: 'DONE', step_type: 'tool', tool_name: 'write_to_file', duration_seconds: 0.2, tool_info: { name: 'write_to_file', parameters: { Path: path.join(process.cwd(), 'app.txt') } } });
+  step(2, { state: 'DONE', step_type: 'tool', tool_name: 'write_to_file', duration_seconds: 0.2, tool_info: { name: 'write_to_file', parameters: { Path: path.join(here, 'app.txt') } } });
   const response = isFollowup ? 'Applied follow-up.' : 'Implemented task.';
   step(3, { state: 'DONE', step_type: 'agent_response', text_delta: response });
   const result = { conversation_id: conv, status: 'SUCCESS', response, duration_seconds: 0.1, num_turns: 1, usage: { total_tokens: 1 } };

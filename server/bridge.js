@@ -320,13 +320,27 @@ async function runWorker(projectDir, taskId, runN) {
   // before/after diff also catches the others' files, so changes are narrowed to these.
   const touched = new Set();
   let streamed = false;
+  // The agent may report a file by its real path while the project was opened through
+  // a symlink or junction (macOS: /var -> /private/var), or the other way round, so
+  // match against both forms of the project root.
+  let realRoot = projectDir;
+  try { realRoot = fs.realpathSync(projectDir); } catch { /* keep as is */ }
+  const toRel = (abs) => {
+    for (const root of [projectDir, realRoot]) {
+      const r = path.relative(root, abs);
+      if (r && !r.startsWith('..') && !path.isAbsolute(r)) return r.split(path.sep).join('/');
+    }
+    return null;
+  };
   const noteTool = (ev) => {
     if (ev.kind !== 'tool' || !ev.params) return;
     if (!/write|edit|replace|create|sed_file/.test(ev.tool || '')) return;
     const raw = ev.params.Path || ev.params.AbsolutePath || ev.params.TargetFile || ev.params.File || ev.params.FilePath;
     if (typeof raw !== 'string') return;
     const abs = path.resolve(projectDir, raw.replace(/…$/, ''));
-    touched.add(path.relative(projectDir, abs).split(path.sep).join('/'));
+    let rel = toRel(abs);
+    if (!rel) { try { rel = toRel(fs.realpathSync(abs)); } catch { /* file gone */ } }
+    if (rel) touched.add(rel);
   };
 
   // Stream events line by line: each one goes to the live timeline as it arrives.

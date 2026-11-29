@@ -220,6 +220,24 @@ async function consoleTests() {
       assert.match(r.text, /exited with code 3/, r.text);
       step('failed run is reported with a pointer to the log');
     } finally { s3.proc.kill(); }
+
+    // Project opened through a link (like macOS /var -> /private/var) while the agent
+    // reports real paths: its files must still be credited to it.
+    const realDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-real-'));
+    const linkDir = `${realDir}-link`;
+    fs.symlinkSync(realDir, linkDir, process.platform === 'win32' ? 'junction' : 'dir');
+    const s4 = startServer({ FAKE_AGY_REALPATH: '1' });
+    try {
+      await s4.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+      const r = await s4.rpc('tools/call', { name: 'antigravity_dispatch', arguments: { project_dir: linkDir, title: 'Linked', model: 'fake-model', spec: 'x', wait_seconds: 30 } });
+      const text = r.result.content[0].text;
+      assert.match(text, /\+ app\.txt/, text);
+      step('project opened through a symlink: the agent is still credited with its files');
+    } finally {
+      s4.proc.kill();
+      try { fs.unlinkSync(linkDir); } catch { try { fs.rmdirSync(linkDir); } catch { /* already gone */ } }
+      fs.rmSync(realDir, { recursive: true, force: true });
+    }
   }
 
   if (!live) await consoleTests();
