@@ -187,6 +187,16 @@ function resolveTaskId(projectDir, taskId) {
 function loadMeta(projectDir, taskId) {
   const meta = readJson(paths(projectDir, taskId).meta);
   if (!meta) throw new Error(`Task metadata missing for ${taskId}`);
+  // A worker records its pid as soon as it starts. One that never started within 30s
+  // (spawn failed, node missing) would otherwise leave the task "running" forever.
+  const lastRun = meta.runs[meta.runs.length - 1];
+  if (meta.status === 'running' && !meta.worker_pid && lastRun && Date.now() - new Date(lastRun.started_at).getTime() > 30000
+      && !fs.existsSync(path.join(paths(projectDir).runs, `${taskId}.run${lastRun.n}.json`))) {
+    meta.status = 'failed';
+    Object.assign(lastRun, { status: 'failed', error: 'The worker process did not start.' });
+    writeJson(paths(projectDir, taskId).meta, meta);
+    return meta;
+  }
   // A run whose worker died without finishing is marked failed.
   if (meta.status === 'running' && meta.worker_pid && !isAlive(meta.worker_pid)) {
     const run = meta.runs[meta.runs.length - 1];
@@ -276,7 +286,11 @@ async function runWorker(projectDir, taskId, runN) {
   const resultFile = path.join(p.runs, `${taskId}.run${runN}.json`);
   const logFile = path.join(p.runs, `${taskId}.run${runN}.log`);
   const meta = readJson(p.meta);
-  const run = meta.runs.find((r) => r.n === runN);
+  const run = meta && meta.runs.find((r) => r.n === runN);
+  if (!run) throw new Error(`Run ${runN} of ${taskId} not found in its task file`);
+  // From here on this worker is the only writer of the task file: record our pid.
+  meta.worker_pid = process.pid;
+  writeJson(p.meta, meta);
   const started = Date.now();
   const finish = (result) => {
     writeJson(resultFile, result);
@@ -387,6 +401,12 @@ async function runWorker(projectDir, taskId, runN) {
   const cancelled = readJson(p.meta)?.cancel_requested;
   const status = cancelled ? 'cancelled' : ok ? 'done' : 'failed';
   const error = ok ? undefined : (parsed?.error || `agy exited with code ${code}; see ${path.relative(projectDir, logFile)}`);
+  // Feed first, status second: anyone who sees the task leave "running" finds the
+  // run's end in the timeline already.
+  appendTimeline(projectDir, {
+    ...tl, kind: 'run_end', status, changes, error,
+    duration: Math.round((Date.now() - started) / 1000), denied: parsed?.denied_actions,
+  });
   finish({
     status,
     exit_code: code,
@@ -398,10 +418,6 @@ async function runWorker(projectDir, taskId, runN) {
     duration_seconds: Math.round((Date.now() - started) / 1000),
     changes,
     error,
-  });
-  appendTimeline(projectDir, {
-    ...tl, kind: 'run_end', status, changes, error,
-    duration: Math.round((Date.now() - started) / 1000), denied: parsed?.denied_actions,
   });
 }
 
@@ -444,14 +460,18 @@ function startRun(projectDir, taskId, opts, kind) {
   meta.runs.push(run);
   meta.status = 'running';
   delete meta.cancel_requested;
+  delete meta.worker_pid; delete meta.agy_pid;
   meta.updated_at = run.started_at;
 
+  // Write the run to disk BEFORE starting the worker, and never after: the worker reads
+  // its run from this file as soon as it starts, and from then on it is the only writer
+  // (it records its own pid). Writing after the spawn raced with a fast worker, which
+  // could miss its run and crash, or have its final result overwritten.
+  writeJson(p.meta, meta);
   const worker = spawn(process.execPath, [path.join(__dirname, 'index.js'), '--worker', projectDir, taskId, String(n)], {
     detached: true, windowsHide: true, stdio: 'ignore',
   });
   worker.unref();
-  meta.worker_pid = worker.pid;
-  writeJson(p.meta, meta);
   return n;
 }
 
