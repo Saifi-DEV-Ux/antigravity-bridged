@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0 (2026-11-29)
+
+A team of agents, and a live map of them at work.
+
+- **Agent roles**: `antigravity_dispatch` takes `agent`, a role name ("Front-end engineer", "Technical writer"). Antigravity gets it as its role; the console and the IDE extension show it.
+- **The model is always explicit**: dispatch refuses without a `model` (from Claude, the user's console setting or `AGY_DEFAULT_MODEL`), and a follow-up reuses the task's model.
+- **Parallel agents**: each run is now credited only with the files it wrote or edited, not with files other agents changed in the same folder meanwhile.
+- **Live map** tab in the console: Claude, one card per agent (role, model, current step, clock), files wired per agent, packets for specs, results, reviews, reads and edits, an activity log, and replay at 1×/4×/16×. Reduced motion respected.
+- **Redesigned console**: one transcript column naming the speaker on every message, quiet graphite palette, line icons, history from before the live feed rebuilt from `.bridge/` files, a task list you can hide, and accessibility fixes (live region, focus, contrast, keyboard drawers).
+- Fixes: failed tool steps (`ERROR`) no longer show as still running; a reconnect no longer replays history as live; a replay stops at once when you switch tasks.
+- The IDE extension follows the editor's theme and shows agent names.
+
 ## 1.1.0 (2026-11-29)
 
 Watch Claude and Antigravity work together, live.

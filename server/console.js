@@ -73,7 +73,7 @@ function projectState(projectDir) {
     const followups = fs.existsSync(p.tasks)
       ? fs.readdirSync(p.tasks).filter((f) => f.startsWith(`${id}.followup-`)).length : 0;
     return {
-      id, title: m.title, status: m.status, created_at: m.created_at, updated_at: m.updated_at,
+      id, title: m.title, agent: m.agent || null, status: m.status, created_at: m.created_at, updated_at: m.updated_at,
       conversation_id: m.conversation_id || null, followups,
       has_report: fs.existsSync(p.report),
       runs: m.runs.map((r) => ({
@@ -125,6 +125,56 @@ function getModels() {
   });
 }
 
+// ---------- history backfill ----------
+// Tasks dispatched before the timeline existed (or by an older bridge) have no
+// Claude events in it. Their specs, follow-ups and review notes are on disk, so
+// rebuild those events from the task files, marked `from_files: true`.
+
+function backfill(projectDir, events) {
+  const seen = new Set(events.filter((e) => e.actor === 'claude').map((e) => `${e.kind}|${e.task}|${e.n || ''}`));
+  const runStarts = new Map();
+  for (const e of events) if (e.kind === 'run_start') runStarts.set(`${e.task}#${e.run}`, e.ts);
+  const out = [];
+  for (const id of bridge.listTaskIds(projectDir)) {
+    let meta; try { meta = bridge.loadMeta(projectDir, id); } catch { continue; }
+    const p = bridge.paths(projectDir, id);
+    const at = (iso, fallback) => (iso ? new Date(new Date(iso).getTime() - 1).toISOString() : fallback);
+    if (!seen.has(`spec|${id}|`) && !events.some((e) => e.actor === 'claude' && e.kind === 'spec' && e.task === id)) {
+      const text = bridge.readText(p.spec);
+      if (text) {
+        out.push({
+          ts: at(runStarts.get(`${id}#1`) || meta.runs[0]?.started_at, meta.created_at), actor: 'claude', kind: 'spec',
+          task: id, title: meta.title, agent: meta.agent, text: text.replace(/^# .*\r?\n+/, ''), from_files: true,
+        });
+      }
+    }
+    // Runs from before the live feed: rebuild their start and outcome from the task record.
+    for (const r of meta.runs) {
+      if (runStarts.has(`${id}#${r.n}`) || !r.started_at) continue;
+      const base = { actor: 'antigravity', task: id, run: r.n, from_files: true };
+      out.push({ ...base, ts: r.started_at, kind: 'run_start', model: r.model || 'default', agent: meta.agent, mode: r.mode, allow_commands: Boolean(r.skip_permissions) });
+      if (r.finished_at) {
+        out.push({
+          ...base, ts: r.finished_at, kind: 'run_end', status: r.status === 'done' || r.status === 'awaiting_review' ? 'done' : r.status,
+          duration: r.duration_seconds, changes: r.changes, error: r.error,
+        });
+      }
+    }
+    for (const r of meta.runs) {
+      if (r.kind !== 'followup') continue;
+      if (events.some((e) => e.actor === 'claude' && e.kind === 'followup' && e.task === id && e.ts <= (runStarts.get(`${id}#${r.n}`) || r.started_at) && e.ts >= (meta.runs[r.n - 2]?.started_at || ''))) continue;
+      const text = bridge.readText(path.join(p.tasks, `${id}.followup-${r.n}.md`));
+      if (text) out.push({ ts: at(runStarts.get(`${id}#${r.n}`) || r.started_at), actor: 'claude', kind: 'followup', task: id, text: text.replace(/^# .*\r?\n+/, ''), from_files: true });
+    }
+    for (const n of meta.notes || []) {
+      if (n.status !== 'approved' && n.status !== 'changes_requested') continue;
+      if (events.some((e) => e.actor === 'claude' && e.kind === 'review' && e.task === id && Math.abs(new Date(e.ts) - new Date(n.at)) < 5000)) continue;
+      out.push({ ts: n.at, actor: 'claude', kind: 'review', task: id, verdict: n.status, text: n.note || '', from_files: true });
+    }
+  }
+  return [...events, ...out].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+}
+
 // ---------- live stream (Server-Sent Events) ----------
 
 function stream(req, res, projectDir) {
@@ -164,7 +214,17 @@ function stream(req, res, projectDir) {
   };
 
   pushState();
-  pump();
+  // First batch: the whole history, with Claude's older messages rebuilt from files.
+  try {
+    const st = fs.statSync(file);
+    const text = fs.readFileSync(file, 'utf8').slice(0, st.size);
+    offset = Buffer.byteLength(text, 'utf8');
+    const events = [];
+    for (const l of text.split('\n')) { if (l.trim()) { try { events.push(JSON.parse(l)); } catch { /* skip */ } } }
+    send('timeline', backfill(projectDir, events));
+  } catch {
+    send('timeline', backfill(projectDir, []));
+  }
   send('ready', { version: pkg.version });
   const tick = setInterval(() => { try { pump(); pushState(); } catch { /* keep streaming */ } }, 400);
   const ping = setInterval(() => res.write(': ping\n\n'), 15000);

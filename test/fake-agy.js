@@ -27,6 +27,7 @@ step(2, { state: 'ACTIVE', step_type: 'tool', tool_name: 'write_to_file', tool_i
 
 setTimeout(() => {
   fs.appendFileSync('app.txt', isFollowup ? 'fixed\n' : 'hello\n');
+  if (process.env.FAKE_AGY_STRAY) fs.writeFileSync('stray.txt', 'written by another agent\n'); // no tool event: not ours
   if (model) fs.writeFileSync('model-used.txt', model);
   if (report) {
     fs.mkdirSync(path.dirname(report), { recursive: true });

@@ -147,10 +147,10 @@ async function openConsole(projectDir, { reveal = true } = {}) {
     if (pick) vscode.commands.executeCommand('workbench.action.openSettings', 'antigravityBridged.serverPath');
     return;
   }
-  const local = vscode.Uri.parse(`http://localhost:${port()}/${projectDir ? `?project=${encodeURIComponent(projectDir)}` : ''}`);
+  const local = vscode.Uri.parse(consoleUrl(projectDir));
   const url = (await vscode.env.asExternalUri(local)).toString(true);
   if (panel) {
-    if (projectDir && projectDir !== panelProject) { panelProject = projectDir; panel.webview.html = panelHtml(url); }
+    if ((projectDir && projectDir !== panelProject) || panelTheme !== ideTheme()) { panelProject = projectDir || panelProject; panelTheme = ideTheme(); panel.webview.html = panelHtml(url); }
     if (reveal) panel.reveal(vscode.ViewColumn.Beside, true);
     return;
   }
@@ -158,8 +158,21 @@ async function openConsole(projectDir, { reveal = true } = {}) {
     { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
     { enableScripts: true, retainContextWhenHidden: true });
   panelProject = projectDir;
+  panelTheme = ideTheme();
   panel.webview.html = panelHtml(url);
   panel.onDidDispose(() => { panel = undefined; panelProject = undefined; });
+}
+
+// The console follows the editor's theme rather than the OS setting.
+let panelTheme;
+function ideTheme() {
+  const k = vscode.window.activeColorTheme && vscode.window.activeColorTheme.kind;
+  return k === 1 || k === 4 ? 'light' : 'dark'; // 1 Light, 4 HighContrastLight
+}
+function consoleUrl(projectDir) {
+  const q = new URLSearchParams({ theme: ideTheme() });
+  if (projectDir) q.set('project', projectDir);
+  return `http://localhost:${port()}/?${q}`;
 }
 
 function panelHtml(url) {
@@ -167,7 +180,7 @@ function panelHtml(url) {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   return `<!DOCTYPE html><html><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origin} http://localhost:${port()} http://127.0.0.1:${port()}; style-src 'unsafe-inline';">
-<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#090b10}iframe{border:0;width:100%;height:100vh;display:block}</style>
+<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:${ideTheme() === 'light' ? '#f5f6f8' : '#1a1c20'}}iframe{border:0;width:100%;height:100vh;display:block}</style>
 </head><body><iframe src="${esc(url)}" title="Antigravity Bridged Live Console"></iframe></body></html>`;
 }
 
@@ -210,6 +223,7 @@ class Tracker {
     this.carry = '';
     this.before = new Map();
     this.titles = new Map();
+    this.agents = new Map();
     this.timer = setInterval(() => this.poll(), POLL_MS);
     this.restore();
     this.poll();
@@ -283,24 +297,28 @@ class Tracker {
     if (ev.kind === 'cancel') { this.log(ev.actor === 'user' ? 'You' : 'Claude', `stopped ${task}`); return; }
     if (ev.actor !== 'antigravity') return;
 
+    // The agent's role name (given by Claude) when there is one.
+    if (ev.agent) this.agents.set(task, ev.agent);
+    const who = this.agents.get(task) || 'Antigravity';
     switch (ev.kind) {
       case 'run_start':
-        this.log('Antigravity', `started ${ev.run > 1 ? `fix #${ev.run - 1}` : 'building'} ${task} (model ${ev.model || 'default'})`);
-        setBusy(`Antigravity is working · ${title}`);
+        this.log(who, `started ${ev.run > 1 ? `fix ${ev.run - 1}` : 'working'} on ${title} (model ${ev.model || 'default'})`);
+        setBusy(`${who} is working · ${title}`);
         if (cfg().get('autoOpenConsole')) openConsole(this.root, { reveal: false });
         break;
       case 'thinking':
-        setBusy(`Antigravity: thinking… · ${title}`);
+        setBusy(`${who}: thinking… · ${title}`);
         break;
       case 'tool': {
         const target = targetOf(ev.params);
         const shown = relTo(this.root, target);
         const verb = verbFor(ev.tool);
-        if (ev.state !== 'DONE') {
-          setBusy(`Antigravity: ${verb} ${path.basename(shown) || ''}`.trim(), `${verb} ${shown}`);
+        if (ev.state === 'ERROR') { this.before.delete(target); break; } // a failed step is over, not running
+        if (ev.state === 'ACTIVE') {
+          setBusy(`${who}: ${verb} ${path.basename(shown) || ''}`.trim(), `${verb} ${shown}`);
           if (EDIT_TOOLS.test(ev.tool) && insideProject(this.root, target)) this.before.set(target, readTextSafe(target));
         } else {
-          this.log('Antigravity', `${verb} ${shown}${ev.duration ? ` (${ev.duration.toFixed(1)}s)` : ''}`);
+          this.log(who, `${verb} ${shown}${ev.duration ? ` (${ev.duration.toFixed(1)}s)` : ''}`);
           if (EDIT_TOOLS.test(ev.tool) && insideProject(this.root, target) && cfg().get('followEdits')) {
             const before = this.before.has(target) ? this.before.get(target) : null;
             this.before.delete(target);
@@ -379,6 +397,7 @@ function activate(context) {
       vscode.window.showInformationMessage(`Antigravity Bridged: follow edits ${next ? 'on' : 'off'}.`);
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(syncFolders),
+    vscode.window.onDidChangeActiveColorTheme(() => { if (panel) openConsole(panelProject, { reveal: false }); }),
     { dispose: () => { for (const t of trackers.values()) t.dispose(); trackers.clear(); } },
   );
   syncFolders();

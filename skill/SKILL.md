@@ -13,11 +13,19 @@ The user can watch you and Antigravity work together in real time, and steer the
 
 The settings the user picks there (Antigravity's model, mode, terminal commands, time limit) override your `model`, `mode`, `skip_permissions` and `timeout_minutes` arguments. When a result says "User settings from the console", respect them and don't try to work around them. If a result lists blocked commands, tell the user they can allow commands in the console instead of turning on `skip_permissions` yourself.
 
+## Your team: name every agent and pick its model
+
+Each dispatched task runs as its own Antigravity agent, in parallel if you send several before waiting. Treat them as a team of specialists:
+
+- **`agent`**: give each one a role name, as you'd call a specialist on a team: "Front-end engineer", "Technical writer", "Test engineer", "Database engineer". Use distinct names when agents run at the same time. The user sees the name on the agent in the Live Console, and Antigravity gets it as its role.
+- **`model`** (required): never leave it to a default. Pick from `antigravity_models` for the job, for example a high-reasoning model (`gemini-4-neon-high`, `claude-opus-5-5-high`) for complex code, a fast one (`gemini-3.8-flash-medium`) for docs and small edits. The user sees it on the agent. A follow-up reuses the task's model unless you pass another.
+- **Parallel work**: give agents that run at the same time separate files, and say so in each spec ("other agents are working on other files: only touch X"). Dispatch with `wait_seconds: 0`, then `antigravity_wait` on each.
+
 ## Workflow
 
 1. **Understand.** Read the relevant code and ask the user only about decisions that are really theirs to make.
 2. **Plan.** Break the work into tasks small enough to review in one sitting (roughly one feature or one module per task). Order them so each builds on reviewed work.
-3. **Specify.** Write one spec per task using the template below, then call `antigravity_dispatch` with `project_dir` set to the project's absolute path.
+3. **Specify.** Write one spec per task using the template below, then call `antigravity_dispatch` with `project_dir` set to the project's absolute path, an `agent` role name and a `model`.
 4. **Wait.** If the result says `running`, call `antigravity_wait` with the same task_id. Long tasks are normal.
 5. **Review yourself.** Don't trust the report alone. Read every changed file it lists, run the build or tests, and check them against the spec's acceptance criteria.
 6. **Decide.**

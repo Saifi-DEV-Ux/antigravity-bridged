@@ -69,7 +69,10 @@ Watch Claude and Antigravity work together as it happens, and stay in control of
 - **Live conversation.** Claude's specs, reviews and follow-ups, and every step Antigravity takes (reading, editing, writing, running, thinking), streamed as they happen.
 - **You steer the agent.** Pick Antigravity's model (Gemini, Claude, GPT-OSS…), mode, terminal-command permission and time limit. Your choices override Claude's, and Claude is told which ones you set.
 - **Every file, one click away.** Files Antigravity writes or edits open in a viewer. Specs, follow-ups and reports open from the task.
-- **Stop button**, live timer, action and token counters, and a pipeline for each task (Spec → Build → Review → Approved).
+- **Live map.** Claude on the left; every agent at work as a card named by its role ("Front-end engineer", "Technical writer"), with its model, current step and clock; the files they touch on the right, wired to each agent that touched them. Specs, results and reviews travel between Claude and each agent; reads and edits travel between agents and files. Replay any finished task at 1×, 4× or 16×.
+- **A team of agents.** Claude can run several tasks at once, each as its own agent with its own role and model. Each run is credited only with the files it touched.
+- **Stop button**, live timers, action and token counters, a stepper for unfinished tasks, and a task list you can hide.
+- **Older history included.** Tasks from before the live feed are rebuilt from the files in `.bridge/`.
 
 It starts on its own with the first task and lives at `http://localhost:4590`. To open it yourself, run `node server/console.js`, or ask Claude to call `antigravity_console`. It listens on `127.0.0.1` only, refuses requests from other sites or host names, and only shows projects the bridge has worked in.
 

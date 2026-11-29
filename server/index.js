@@ -59,7 +59,7 @@ const projectProp = {
   description: 'Absolute path of the project folder Antigravity works in. Defaults to the current working directory.',
 };
 const runProps = {
-  model: { type: 'string', description: 'Antigravity model id (see antigravity_models). Omit for the Antigravity default.' },
+  model: { type: 'string', description: 'Antigravity model id from antigravity_models, chosen for the job (e.g. a high-reasoning model for complex code, a fast one for docs). Required for dispatch unless the user set one in the Live Console; a follow-up reuses the task\'s model when omitted. The user sees it on the agent.' },
   mode: { type: 'string', enum: ['accept-edits', 'auto', 'plan'], description: 'Antigravity execution mode. Default accept-edits.' },
   skip_permissions: { type: 'boolean', description: 'Auto-approve every tool request in Antigravity, including terminal commands. Only when the user allowed it.' },
   timeout_minutes: { type: 'number', description: 'Hard time limit for the Antigravity run (1-240, default 30).' },
@@ -75,6 +75,7 @@ const TOOLS = [
       properties: {
         project_dir: projectProp,
         title: { type: 'string', description: 'Short task title (becomes part of the task id).' },
+        agent: { type: 'string', description: 'Role name of the Antigravity agent you are assigning, as a specialist would be called on a team, e.g. "Front-end engineer", "Technical writer", "Test engineer". Shown to the user on the agent in the Live Console and given to Antigravity as its role. Use distinct names when agents run in parallel.' },
         spec: { type: 'string', description: 'Full task spec in Markdown. Be specific: goal, context, files to touch, step-by-step plan, constraints, acceptance checks.' },
         ...runProps,
       },
@@ -180,7 +181,7 @@ function formatTask(view) {
     }
   }
   const lastRun = view.runs[view.runs.length - 1];
-  if (lastRun) lines.push(`Agent: model ${lastRun.model}, mode ${lastRun.mode}`);
+  if (lastRun) lines.push(`Agent: ${view.agent ? `${view.agent}, ` : ''}model ${lastRun.model}, mode ${lastRun.mode}`);
   if (lr?.denied_actions?.length) {
     lines.push(`Blocked actions: ${lr.denied_actions.map((d) => d.display_name || d.action).join(', ')} (commands are not allowed; the user can allow them in the console)`);
   }

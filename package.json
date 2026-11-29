@@ -1,6 +1,6 @@
 {
   "name": "antigravity-bridged",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "MCP server that makes Claude Code the architect and Google Antigravity the coder: Claude plans, specs and reviews; Antigravity writes the code.",
   "keywords": ["mcp", "claude", "claude-code", "antigravity", "ai-agents", "multi-agent", "code-generation"],
   "author": "Saifi-DEV-Ux",

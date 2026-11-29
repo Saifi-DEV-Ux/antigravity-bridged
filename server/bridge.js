@@ -206,11 +206,13 @@ function isAlive(pid) {
 
 // ---------- prompts ----------
 
-function firstPrompt(taskId) {
+function firstPrompt(taskId, agent) {
   const spec = `${BRIDGE_DIR}/tasks/${taskId}.md`;
   const report = `${BRIDGE_DIR}/reports/${taskId}.md`;
   return [
-    'You are the implementation engineer on this project. The architect has written a task spec for you.',
+    agent
+      ? `You are the ${agent} on this project's engineering team. The architect has written a task spec for you. Other agents may be working on other files at the same time: stay within your task's files.`
+      : 'You are the implementation engineer on this project. The architect has written a task spec for you.',
     `1. Read the full spec at \`${spec}\` before doing anything else.`,
     '2. Implement it exactly, in this project. Stay inside its scope; do not refactor unrelated code.',
     '3. If it lists acceptance checks (tests, build, lint), run them and fix failures before finishing.',
@@ -312,7 +314,20 @@ async function runWorker(projectDir, taskId, runN) {
   const m0 = readJson(p.meta); m0.agy_pid = child.pid; writeJson(p.meta, m0);
 
   const tl = { actor: 'antigravity', task: taskId, run: runN };
-  appendTimeline(projectDir, { ...tl, kind: 'run_start', model: run.model || 'default', mode: run.mode, allow_commands: run.skip_permissions });
+  appendTimeline(projectDir, { ...tl, kind: 'run_start', model: run.model || 'default', agent: meta.agent, mode: run.mode, allow_commands: run.skip_permissions });
+
+  // Files this agent itself wrote or edited. With several agents in one folder, the
+  // before/after diff also catches the others' files, so changes are narrowed to these.
+  const touched = new Set();
+  let streamed = false;
+  const noteTool = (ev) => {
+    if (ev.kind !== 'tool' || !ev.params) return;
+    if (!/write|edit|replace|create|sed_file/.test(ev.tool || '')) return;
+    const raw = ev.params.Path || ev.params.AbsolutePath || ev.params.TargetFile || ev.params.File || ev.params.FilePath;
+    if (typeof raw !== 'string') return;
+    const abs = path.resolve(projectDir, raw.replace(/…$/, ''));
+    touched.add(path.relative(projectDir, abs).split(path.sep).join('/'));
+  };
 
   // Stream events line by line: each one goes to the live timeline as it arrives.
   let stdout = '';
@@ -323,9 +338,10 @@ async function runWorker(projectDir, taskId, runN) {
     if (!t.startsWith('{')) return;
     let e; try { e = JSON.parse(t); } catch { return; }
     if (e.event) {
+      streamed = true;
       if (e.event === 'result') parsed = e.result;
       const ev = streamToTimeline(e);
-      if (ev) appendTimeline(projectDir, { ...tl, ...ev });
+      if (ev) { noteTool({ ...ev, params: e.step_update?.tool_info?.parameters }); appendTimeline(projectDir, { ...tl, ...ev }); }
     } else if (e.status) {
       parsed = e; // plain `--output-format json` result (older agy builds, test stand-in)
     }
@@ -348,7 +364,11 @@ async function runWorker(projectDir, taskId, runN) {
   fs.writeSync(log, `\n[exit ${code}]\nSTDOUT:\n${stdout}\n`);
   fs.closeSync(log);
 
-  const changes = diffSnapshots(before, snapshot(projectDir));
+  let changes = diffSnapshots(before, snapshot(projectDir));
+  if (streamed) {
+    const mine = (f) => touched.has(f) || f.startsWith(`${BRIDGE_DIR}/`);
+    changes = { added: changes.added.filter(mine), modified: changes.modified.filter(mine), deleted: changes.deleted.filter(mine) };
+  }
   const ok = parsed && String(parsed.status).toUpperCase() === 'SUCCESS';
   const cancelled = readJson(p.meta)?.cancel_requested;
   const status = cancelled ? 'cancelled' : ok ? 'done' : 'failed';
@@ -384,11 +404,18 @@ function startRun(projectDir, taskId, opts, kind) {
       `# Follow-up ${n} for ${taskId}\n\n${opts.message.trim()}\n`);
   }
   // Settings the user chose in the console win over what Claude asked for.
+  // The model is always explicit: user setting, Claude's choice, the env default,
+  // or (for a follow-up) the model the task already ran with.
   const cfg = readConfig(projectDir);
+  const lastModel = [...meta.runs].reverse().find((r) => r.model)?.model;
+  const model = cfg.model || opts.model || process.env.AGY_DEFAULT_MODEL || (kind === 'followup' ? lastModel : undefined);
+  if (!model) {
+    throw new Error('A model is required. Pass `model` with an id from antigravity_models (for example gemini-4-neon-high for code, gemini-3.8-flash-medium for docs), or let the user pick one in the Live Console.');
+  }
   const run = {
     n, kind,
-    prompt: kind === 'followup' ? followupPrompt(taskId, n) : firstPrompt(taskId),
-    model: cfg.model || opts.model || process.env.AGY_DEFAULT_MODEL || undefined,
+    prompt: kind === 'followup' ? followupPrompt(taskId, n) : firstPrompt(taskId, meta.agent),
+    model,
     mode: cfg.mode || opts.mode || process.env.AGY_DEFAULT_MODE || 'accept-edits',
     skip_permissions: typeof cfg.allow_commands === 'boolean' ? cfg.allow_commands : Boolean(opts.skip_permissions),
     timeout_minutes: Math.min(Math.max(Number(cfg.timeout_minutes || opts.timeout_minutes) || DEFAULT_TIMEOUT_MIN, 1), 240),
@@ -418,13 +445,18 @@ function dispatch(opts) {
   const projectDir = resolveProject(opts.project_dir);
   if (!opts.title || !opts.spec) throw new Error('title and spec are required');
   ensureDirs(projectDir);
+  // Check the model before writing anything, so a refused dispatch leaves no half-made task.
+  if (!readConfig(projectDir).model && !opts.model && !process.env.AGY_DEFAULT_MODEL) {
+    throw new Error('A model is required. Pass `model` with an id from antigravity_models (for example gemini-4-neon-high for code, gemini-3.8-flash-medium for docs), or let the user pick one in the Live Console.');
+  }
   const taskId = nextTaskId(projectDir, opts.title);
   const p = paths(projectDir, taskId);
   const now = new Date().toISOString();
+  const agent = typeof opts.agent === 'string' && opts.agent.trim() ? opts.agent.trim().slice(0, 40) : undefined;
   fs.writeFileSync(p.spec, `# ${opts.title}\n\n${opts.spec.trim()}\n`);
-  writeJson(p.meta, { id: taskId, title: opts.title, status: 'created', created_at: now, updated_at: now, runs: [] });
+  writeJson(p.meta, { id: taskId, title: opts.title, agent, status: 'created', created_at: now, updated_at: now, runs: [] });
   registerProject(projectDir);
-  appendTimeline(projectDir, { actor: 'claude', kind: 'spec', task: taskId, title: opts.title, text: opts.spec.trim() });
+  appendTimeline(projectDir, { actor: 'claude', kind: 'spec', task: taskId, title: opts.title, agent, text: opts.spec.trim() });
   const n = startRun(projectDir, taskId, opts, 'initial');
   return { projectDir, taskId, run: n };
 }
@@ -459,7 +491,7 @@ function taskView(projectDir, taskId, { full = true } = {}) {
   const last = meta.runs[meta.runs.length - 1];
   const result = last ? readJson(path.join(p.runs, `${taskId}.run${last.n}.json`)) : null;
   const view = {
-    task_id: taskId, title: meta.title, status: meta.status,
+    task_id: taskId, title: meta.title, agent: meta.agent || null, status: meta.status,
     conversation_id: meta.conversation_id || null,
     runs: meta.runs.map((r) => ({
       n: r.n, kind: r.kind, status: r.status, model: r.model || 'default', mode: r.mode,

@@ -3,306 +3,478 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Antigravity Bridged · Live</title>
+<title>Antigravity Bridged</title>
 <style>
+  /* ---------- tokens (contrast checked: text ≥ 4.5:1, controls ≥ 3:1, both themes) ---------- */
   :root {
-    --bg: #090b10;
-    --panel: #10131a;
-    --panel-2: #151922;
-    --line: #1f2531;
-    --line-2: #2a3140;
-    --text: #e6e9ef;
-    --muted: #8b93a3;
-    --faint: #5c6474;
-    --claude: #e8845c;
-    --claude-soft: rgba(232, 132, 92, 0.12);
-    --agy: #5aa8ff;
-    --agy-soft: rgba(90, 168, 255, 0.12);
-    --user: #b28cff;
-    --user-soft: rgba(178, 140, 255, 0.12);
-    --ok: #3ecf8e;
-    --ok-soft: rgba(62, 207, 142, 0.12);
-    --warn: #f2b84b;
-    --warn-soft: rgba(242, 184, 75, 0.12);
-    --bad: #f0616d;
-    --bad-soft: rgba(240, 97, 109, 0.12);
-    --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --radius: 10px;
+    --bg: #1a1c20;
+    --surface: #212329;
+    --raised: #272a31;
+    --line: #2f323a;
+    --line-strong: #3b3f48;
+    --control: #6a6d74;
+    --edge: #4a4f59;
+    --text: #e6e8ec;
+    --text-2: #a8aeb8;
+    --text-3: #8d939e;
+    --claude: #9d8cf2;
+    --agy: #4f9cf0;
+    --ok: #3fb27f;
+    --warn: #e0a43b;
+    --bad: #e96b64;
+    --tint-warn: rgba(224, 164, 59, 0.12);
+    --tint-bad: rgba(233, 107, 100, 0.12);
+    --focus: #4f9cf0;
+    --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "SF Pro Text", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --r: 6px;
+    --header-h: 48px;
+    color-scheme: dark;
   }
+  :root[data-theme="light"] {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --raised: #eef0f3;
+    --line: #e2e5ea;
+    --line-strong: #cfd4db;
+    --control: #8c8f94;
+    --edge: #9aa1ab;
+    --text: #1b1e23;
+    --text-2: #4d5562;
+    --text-3: #666d7a;
+    --claude: #6b55d9;
+    --agy: #1e6ccb;
+    --ok: #1a7c51;
+    --warn: #996000;
+    --bad: #c4352d;
+    --tint-warn: rgba(153, 96, 0, 0.10);
+    --tint-bad: rgba(196, 53, 45, 0.08);
+    --focus: #1e6ccb;
+    color-scheme: light;
+  }
+
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   html, body { height: 100%; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
-    font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
-    display: grid; grid-template-rows: 56px 1fr; overflow: hidden;
+    font: 13.5px/1.5 var(--sans); font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+    display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden;
   }
   button, select, input { font: inherit; color: inherit; }
   button { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--agy); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 3px; }
+  svg.i { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .mono { font-family: var(--mono); font-size: 12px; font-weight: 400; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 10px; border: 3px solid var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 10px; border: 3px solid var(--bg); }
 
-  /* ---------- top bar ---------- */
-  header.top {
-    display: flex; align-items: center; gap: 16px; padding: 0 18px;
-    border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #0d1016, #0a0c11);
-  }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; }
-  .mark { position: relative; width: 34px; height: 16px; }
-  .mark i { position: absolute; top: 3px; width: 10px; height: 10px; border-radius: 50%; }
-  .mark i:first-child { left: 0; background: var(--claude); box-shadow: 0 0 10px var(--claude); }
-  .mark i:last-child { right: 0; background: var(--agy); box-shadow: 0 0 10px var(--agy); }
-  .mark b { position: absolute; top: 7px; left: 10px; right: 10px; height: 2px; background: linear-gradient(90deg, var(--claude), var(--agy)); opacity: .35; }
-  body.busy .mark b { opacity: 1; background-size: 200% 100%; animation: flow 1.2s linear infinite;
-    background-image: linear-gradient(90deg, var(--claude), var(--agy), var(--claude)); }
-  @keyframes flow { to { background-position: -200% 0; } }
-  .live { font: 600 10px/1 var(--mono); letter-spacing: .12em; padding: 4px 6px; border-radius: 4px; color: var(--faint); border: 1px solid var(--line-2); }
-  body.connected .live { color: var(--ok); border-color: rgba(62,207,142,.4); }
-  body.busy .live { color: #fff; background: var(--bad); border-color: var(--bad); animation: blink 1.6s ease-in-out infinite; }
-  @keyframes blink { 50% { opacity: .55; } }
-  .spacer { flex: 1; }
-  .proj { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
-  .proj select { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 10px; max-width: 360px; }
-  .conn { font-size: 12px; color: var(--faint); display: flex; align-items: center; gap: 6px; }
-  .conn::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
-  body.connected .conn::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  /* ---------- header: where you are, what is happening now, and the one action that matters ---------- */
+  header.top { min-height: var(--header-h); display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--surface); min-width: 0; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; white-space: nowrap; }
+  .mark { display: block; width: 18px; height: 14px; position: relative; flex: none; }
+  .mark::before, .mark::after { content: ""; position: absolute; top: 2px; width: 10px; height: 10px; border-radius: 2px; }
+  .mark::before { left: 0; background: var(--claude); }
+  .mark::after { right: 0; background: var(--agy); opacity: .9; }
+  .sep { width: 1px; height: 20px; background: var(--line); flex: none; }
+  .project { appearance: none; background: transparent; border: 1px solid transparent; border-radius: var(--r); padding: 5px 26px 5px 8px; max-width: 260px; color: var(--text); font-weight: 500;
+    background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%), linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
+    background-position: right 12px center, right 8px center; background-size: 4px 4px; background-repeat: no-repeat; }
+  .project:hover { border-color: var(--control); }
+  .now { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; }
+  .now .what { overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+  .now .what b { font-weight: 600; }
+  .now.idle .what { color: var(--text-3); }
+  .now.idle .what b { color: var(--text-2); font-weight: 500; }
+  .now .t { color: var(--text-3); }
+  .stop { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r); background: transparent; color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); font-weight: 600; font-size: 12.5px; flex: none; }
+  .stop:hover { background: var(--tint-bad); }
+  .hbtn { display: none; align-items: center; gap: 6px; height: 28px; background: none; border: 1px solid var(--line-strong); border-radius: var(--r); padding: 0 9px; color: var(--text-2); font-size: 12.5px; flex: none; }
+  .hbtn:hover { color: var(--text); border-color: var(--control); }
+  .hbtn[aria-expanded="true"] { background: var(--raised); color: var(--text); border-color: var(--control); }
+  .conn { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12.5px; white-space: nowrap; flex: none; }
+  .conn::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+  body.connected .conn::before { background: var(--ok); }
+
+  /* the only ambient motion: a run in progress */
+  .ring { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--agy); animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .ring { animation: none; border-color: var(--agy); } }
 
   /* ---------- layout ---------- */
-  main.grid { display: grid; grid-template-columns: 270px minmax(0, 1fr) 340px; min-height: 0; }
+  main.grid { display: grid; grid-template-columns: 240px minmax(0, 1fr) 300px; min-height: 0; }
+  #btn-tasks { display: inline-flex; }
+  @media (min-width: 861px) {
+    body.tasks-hidden aside.tasks { display: none; }
+    body.tasks-hidden main.grid { grid-template-columns: minmax(0, 1fr) 300px; }
+  }
+  @media (min-width: 861px) and (max-width: 1180px) { body.tasks-hidden main.grid { grid-template-columns: minmax(0, 1fr); } }
   aside, section.center { min-height: 0; overflow: auto; }
-  aside.left { border-right: 1px solid var(--line); background: var(--panel); padding: 14px 10px; }
-  aside.right { border-left: 1px solid var(--line); background: var(--panel); padding: 14px; display: flex; flex-direction: column; gap: 14px; }
-  .label { font: 600 11px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 4px 8px 10px; }
+  aside.tasks { border-right: 1px solid var(--line); background: var(--surface); padding: 14px 8px; }
+  aside.inspector { border-left: 1px solid var(--line); background: var(--surface); padding: 16px 18px 40px; }
+  h2.sec { font-size: 12.5px; font-weight: 600; color: var(--text-2); margin: 0 8px 8px; }
+  h2.sec:focus { outline: none; }
+  #inspector h2.sec { margin: 26px 0 10px; }
+  #inspector > h2.sec:first-child { margin-top: 0; }
 
   /* tasks */
-  .task { width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 9px; padding: 9px 10px; display: grid; gap: 4px; margin-bottom: 2px; }
-  .task:hover { background: var(--panel-2); }
-  .task.active { background: var(--panel-2); border-color: var(--line-2); }
-  .task .t1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .task .num { font: 600 11px/1 var(--mono); color: var(--faint); }
-  .task .ttl { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
-  .task .t2 { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); }
-  .pill { font: 600 10.5px/1 var(--sans); padding: 4px 7px; border-radius: 999px; text-transform: capitalize; white-space: nowrap; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line-2); }
-  .pill.running { color: var(--agy); background: var(--agy-soft); border-color: rgba(90,168,255,.35); }
-  .pill.awaiting_review { color: var(--warn); background: var(--warn-soft); border-color: rgba(242,184,75,.35); }
-  .pill.approved { color: var(--ok); background: var(--ok-soft); border-color: rgba(62,207,142,.35); }
-  .pill.changes_requested { color: var(--claude); background: var(--claude-soft); border-color: rgba(232,132,92,.35); }
-  .pill.failed, .pill.cancelled { color: var(--bad); background: var(--bad-soft); border-color: rgba(240,97,109,.35); }
-  .pill.running::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; animation: blink 1s infinite; }
+  .task { width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 10px; align-items: center; text-align: left;
+    background: none; border: 0; border-radius: var(--r); padding: 8px; color: var(--text); }
+  .task:hover { background: var(--raised); }
+  .task[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--agy); }
+  .task .ttl { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task .meta { grid-column: 2; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task .meta .flag { color: var(--warn); }
+  .task .meta .flag.bad { color: var(--bad); }
+  .st { width: 14px; height: 14px; display: grid; place-items: center; }
+  .st.approved { color: var(--ok); } .st.awaiting_review, .st.changes_requested { color: var(--warn); }
+  .st.failed, .st.cancelled { color: var(--bad); } .st.created { color: var(--text-3); }
+  .st svg.i { width: 14px; height: 14px; }
+  .task-all .ttl { color: var(--text-2); }
 
-  /* center */
-  section.center { display: flex; flex-direction: column; position: relative; }
-  .taskhead { position: sticky; top: 0; z-index: 3; background: rgba(9,11,16,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-  .taskhead h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
-  .taskhead .sub { font: 12px var(--mono); color: var(--faint); }
-  .pipeline { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-  .stage { font-size: 12px; color: var(--faint); display: flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line); }
-  .stage i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
-  .stage.done { color: var(--muted); } .stage.done i { background: var(--ok); }
-  .stage.now { color: var(--text); border-color: var(--line-2); background: var(--panel-2); }
-  .stage.now i { background: var(--agy); box-shadow: 0 0 8px var(--agy); animation: blink 1s infinite; }
-  .stage.bad i { background: var(--bad); }
-  .arrow { color: var(--line-2); font-size: 11px; }
-  .feed { padding: 22px 24px 120px; display: flex; flex-direction: column; gap: 14px; max-width: 980px; width: 100%; margin: 0 auto; }
-  .empty { margin: 12vh auto 0; text-align: center; color: var(--muted); max-width: 420px; }
-  .empty .big { font-size: 18px; color: var(--text); font-weight: 600; margin-bottom: 6px; }
-  .empty .duo { display: flex; justify-content: center; gap: 10px; margin-bottom: 18px; }
+  /* ---------- transcript: one column, a rail on the left, the speaker named on every message ---------- */
+  section.center { position: relative; background: var(--bg); }
+  .taskbar { position: sticky; top: 0; z-index: 4; background: var(--bg); border-bottom: 1px solid var(--line); padding: 14px 28px 12px; }
+  .titlerow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: 880px; }
+  .taskbar h1 { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: -0.005em; min-width: 0; overflow-wrap: anywhere; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 2px 8px 2px 6px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--text-2); }
+  .chip svg.i { width: 13px; height: 13px; }
+  .chip.approved { color: var(--ok); } .chip.awaiting_review, .chip.changes_requested { color: var(--warn); }
+  .chip.failed, .chip.cancelled { color: var(--bad); } .chip.running { color: var(--agy); }
+  .taskbar .sub { color: var(--text-3); font-size: 12.5px; margin-top: 3px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .stepper { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 12px 0 0; padding: 0; max-width: 480px; }
+  .stepper li { font-size: 12px; color: var(--text-3); padding-top: 6px; border-top: 3px solid var(--line); }
+  .stepper .done { color: var(--text-2); border-top-color: var(--ok); }
+  .stepper .now { color: var(--text); border-top-color: var(--agy); font-weight: 600; }
+  .stepper .bad { color: var(--bad); border-top-color: var(--bad); }
+  .feed { padding: 20px 28px 140px; max-width: 936px; }
 
-  /* messages */
-  .msg { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; animation: rise .25s ease-out; }
-  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
-  .av { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font: 700 13px var(--sans); }
-  .av.claude { background: var(--claude-soft); color: var(--claude); border: 1px solid rgba(232,132,92,.35); }
-  .av.agy { background: var(--agy-soft); color: var(--agy); border: 1px solid rgba(90,168,255,.35); }
-  .av.user { background: var(--user-soft); color: var(--user); border: 1px solid rgba(178,140,255,.35); }
-  .bubble { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-  .msg.claude .bubble { border-left: 2px solid var(--claude); }
-  .msg.agy .bubble { border-left: 2px solid var(--agy); }
-  .bh { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
-  .bh .who { font-weight: 650; }
-  .bh .role { color: var(--faint); }
-  .bh .kind { font: 600 11px/1 var(--mono); padding: 4px 6px; border-radius: 5px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line-2); }
-  .bh .time { margin-left: auto; color: var(--faint); font: 12px var(--mono); }
-  .chip { font: 12px var(--mono); color: var(--muted); padding: 2px 7px; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--line-2); }
-  .bb { padding: 12px 14px; }
-  .md { overflow-wrap: anywhere; }
-  .md h1, .md h2, .md h3 { font-size: 14px; margin: 14px 0 6px; font-weight: 650; }
-  .md h1:first-child, .md h2:first-child, .md h3:first-child { margin-top: 0; }
+  /* view tabs */
+  .tabs { display: flex; gap: 18px; margin: 12px 0 -12px; }
+  .tabs button { background: none; border: 0; padding: 6px 0 9px; color: var(--text-3); font-weight: 500; border-bottom: 2px solid transparent; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+
+  /* ---------- live map ---------- */
+  section.center.maponly { display: flex; flex-direction: column; overflow: hidden; }
+  section.center.maponly .taskbar { position: static; flex: none; }
+  .mapview { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .mapbar { display: flex; align-items: center; gap: 12px; padding: 12px 28px 4px; flex-wrap: wrap; min-height: 44px; }
+  .mapmode { font-size: 12px; font-weight: 600; color: var(--text-3); border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+  .mapmode.live { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .mapmode.replaying { color: var(--agy); border-color: color-mix(in srgb, var(--agy) 45%, transparent); }
+  .mapsum { color: var(--text-2); font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .replay { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .rprog { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+  .rbar { width: 120px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .rbar span { display: block; height: 100%; width: 0; background: var(--agy); }
+  .speed { display: flex; border: 1px solid var(--control); border-radius: var(--r); padding: 2px; gap: 2px; background: var(--raised); }
+  .speed button { background: none; border: 0; border-radius: 4px; padding: 3px 8px; font-size: 12.5px; color: var(--text-2); }
+  .speed button[aria-checked="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
+  .stage { position: relative; min-height: 0; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .ticker { list-style: none; margin: 0; padding: 10px 28px 14px; border-top: 1px solid var(--line); display: grid; gap: 2px; font-size: 12.5px; color: var(--text-3); min-height: 116px; }
+  .ticker li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ticker li:last-child { color: var(--text); }
+  .ticker .tm { display: inline-block; width: 52px; color: var(--text-3); }
+  .ticker .who { font-weight: 600; }
+  .ticker .who.claude { color: var(--claude); } .ticker .who.agy { color: var(--agy); } .ticker .who.user { color: var(--text-2); }
+
+  /* svg (colors from the same tokens; edges get their own token so they read in light mode) */
+  #map text { font-family: var(--sans); }
+  #map .edge, #map .wire { fill: none; stroke: var(--edge); stroke-width: 1.25; }
+  #map .edge.hot { stroke: var(--agy); stroke-opacity: .85; }
+  #map .wire.hot { stroke: var(--agy); stroke-opacity: 1 !important; }
+  #map .cbg { fill: var(--surface); stroke: var(--claude); stroke-width: 2; }
+  #map .cring { fill: none; stroke: var(--claude); stroke-width: 2; stroke-dasharray: 2 7; opacity: 0; transform-box: fill-box; transform-origin: center; }
+  #map .cnode.think .cring { opacity: .8; animation: spin 6s linear infinite; }
+  #map .cname { fill: var(--text); font-size: 14px; font-weight: 600; text-anchor: middle; }
+  #map .crole { fill: var(--text-3); font-size: 12px; text-anchor: middle; }
+  #map .chead { fill: var(--text); font-size: 13px; font-weight: 600; }
+  #map .ccap { fill: var(--text-2); font-size: 12.5px; text-anchor: middle; }
+  #map .chead + .ccap, #map .chead ~ .ccap { text-anchor: start; }
+  #map .cardbg { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+  #map .card.busy .cardbg { stroke: color-mix(in srgb, var(--agy) 60%, var(--line-strong)); }
+  #map .av { fill: color-mix(in srgb, var(--agy) 14%, var(--surface)); stroke: var(--agy); stroke-width: 1.25; }
+  #map .avt { fill: var(--agy); font-size: 10.5px; font-weight: 700; text-anchor: middle; letter-spacing: .02em; }
+  #map .spin { fill: none; stroke: var(--agy); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 26 120; transform-box: fill-box; transform-origin: center; animation: spin 1.8s linear infinite; }
+  #map .nm { fill: var(--text); font-size: 13px; font-weight: 600; }
+  #map .el { fill: var(--text-3); font-size: 12px; text-anchor: end; font-variant-numeric: tabular-nums; }
+  #map .cap { fill: var(--text-2); font-size: 12.5px; }
+  #map .cap.live { fill: var(--text); }
+  #map .mdl { fill: var(--text-3); font-family: var(--mono); font-size: 11px; }
+  #map .mdl .tt { font-family: var(--sans); font-size: 11.5px; }
+  #map .inl { fill: var(--text-3); font-size: 11.5px; }
+  #map .inl .inlf { fill: var(--text-2); font-family: var(--mono); font-size: 11px; }
+  #map .badge circle { stroke: var(--surface); stroke-width: 2; }
+  #map .badge path { fill: none; stroke: var(--surface); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #map .badge.ok circle { fill: var(--ok); } #map .badge.warn circle { fill: var(--warn); } #map .badge.bad circle { fill: var(--bad); }
+  #map .fhead { fill: var(--text-3); font-size: 12px; font-weight: 600; }
+  #map .fchip rect:first-child { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+  #map .fchip.read rect:first-child { stroke: var(--agy); }
+  #map .fchip.write rect:first-child { stroke: var(--warn); fill: var(--tint-warn); }
+  #map .fn { fill: var(--text); font-family: var(--mono); font-size: 12px; }
+  #map .fc { fill: var(--text-3); font-size: 11.5px; text-anchor: end; }
+  #map .mini { fill: color-mix(in srgb, var(--agy) 14%, var(--surface)); stroke: color-mix(in srgb, var(--agy) 50%, transparent); }
+  #map .minit { fill: var(--agy); font-size: 9.5px; font-weight: 700; text-anchor: middle; }
+  #map .pkt rect { fill: var(--surface); stroke-width: 1; }
+  #map .pkt text { font-size: 11.5px; font-weight: 600; text-anchor: middle; }
+  #map .pkt circle { stroke: var(--bg); stroke-width: 2; }
+  #map .emptyhint { fill: var(--text-3); font-size: 13px; text-anchor: middle; }
+  @media (prefers-reduced-motion: reduce) { #map .spin, #map .cnode.think .cring { animation: none; } }
+  @media (max-width: 860px) { .mapbar, .ticker { padding-left: 16px; padding-right: 16px; } .rbar { width: 70px; } }
+
+  /* ---------- transcript blocks ---------- */
+  .turn { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 10px; }
+  .rail { position: relative; }
+  .rail::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line); transform: translateX(-0.5px); }
+  .turn:first-child .rail::before { top: 18px; }
+  .turn:last-child .rail::before { bottom: auto; height: 18px; }
+  .node { position: absolute; top: 14px; left: 50%; width: 9px; height: 9px; border-radius: 50%; transform: translateX(-50%); background: var(--text-3); box-shadow: 0 0 0 3px var(--bg); }
+  .turn.claude .node { background: var(--claude); }
+  .turn.agy .node { background: var(--agy); }
+  .turn.note .node { width: 7px; height: 7px; top: 8px; background: var(--line-strong); }
+  .lane { padding: 0 0 18px; min-width: 0; }
+
+  .block { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+  .bh { display: flex; align-items: baseline; gap: 10px; padding: 9px 14px 7px; flex-wrap: wrap; }
+  .bh h3 { margin: 0; font-size: 13.5px; font-weight: 600; display: flex; gap: 7px; align-items: baseline; }
+  .who { font-weight: 600; }
+  .who.claude { color: var(--claude); } .who.agy { color: var(--agy); }
+  .bh .m { color: var(--text-3); font-size: 12.5px; }
+  .bh .r { margin-left: auto; color: var(--text-3); font-size: 12.5px; white-space: nowrap; }
+  .bb { padding: 0 14px 12px; }
+  .title { font-size: 15px; font-weight: 600; line-height: 1.35; margin: 0 0 6px; }
+
+  .md { overflow-wrap: anywhere; color: var(--text); max-width: 72ch; }
+  .md .mdh { font-size: 13.5px; margin: 14px 0 4px; font-weight: 600; }
+  .md .mdh:first-child { margin-top: 0; }
   .md p { margin: 6px 0; }
-  .md ul { margin: 6px 0; padding-left: 20px; }
+  .md ul { margin: 6px 0; padding-left: 18px; }
   .md li { margin: 2px 0; }
-  .md code { font: 12.5px var(--mono); background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
-  .md pre { background: #0b0e14; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow: auto; font: 12.5px/1.5 var(--mono); }
-  .md pre code { background: none; border: 0; padding: 0; }
-  .md .lnk { color: var(--agy); }
-  .clamp { max-height: 260px; overflow: hidden; position: relative; }
-  .clamp::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px; background: linear-gradient(transparent, var(--panel)); }
-  .more { background: none; border: 0; color: var(--agy); padding: 0 14px 12px; font-size: 13px; }
-  .verdict { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+  .md li::marker { color: var(--text-3); }
+  .md code { font: 12px var(--mono); background: var(--raised); border-radius: 4px; padding: 1px 4px; }
+  .md pre { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; overflow: auto; font: 12px/1.55 var(--mono); }
+  .md pre code { background: none; padding: 0; }
+  .fold { max-height: 220px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+  .more { background: none; border: 0; padding: 0 14px 12px; color: var(--agy); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+
+  .verdict { display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 0 14px 12px; }
   .verdict.approved { color: var(--ok); } .verdict.changes_requested { color: var(--warn); }
+  .verdict + .bb { margin-top: -4px; }
 
-  /* antigravity steps */
-  .steps { padding: 6px 0; }
-  .step { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 14px; font-size: 13px; }
-  .step + .step { border-top: 1px dashed rgba(42,49,64,.55); }
-  .step .ic { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font: 600 11px var(--mono); background: var(--panel-2); color: var(--muted); border: 1px solid var(--line-2); }
-  .step.active .ic { color: var(--agy); border-color: rgba(90,168,255,.45); }
-  .step .what { min-width: 0; display: flex; gap: 8px; align-items: baseline; }
-  .step .verb { color: var(--muted); white-space: nowrap; }
-  .step .target { font: 12.5px var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .step .target.link { background: none; border: 0; padding: 0; text-align: left; color: var(--agy); }
-  .step .target.link:hover { text-decoration: underline; }
-  .step .dur { font: 12px var(--mono); color: var(--faint); white-space: nowrap; }
-  .spin { width: 12px; height: 12px; border: 2px solid var(--agy-soft); border-top-color: var(--agy); border-radius: 50%; animation: rot .7s linear infinite; display: inline-block; }
-  @keyframes rot { to { transform: rotate(360deg); } }
-  .say { padding: 10px 14px 10px 46px; border-top: 1px dashed rgba(42,49,64,.55); }
-  .step + .say, .say + .step { border-top: 1px dashed rgba(42,49,64,.55); }
-  .warnrow { margin: 8px 14px; padding: 9px 12px; border-radius: 8px; background: var(--warn-soft); border: 1px solid rgba(242,184,75,.3); color: #f6d38d; font-size: 13px; }
-  .errrow { margin: 8px 14px; padding: 9px 12px; border-radius: 8px; background: var(--bad-soft); border: 1px solid rgba(240,97,109,.3); color: #f7a1a8; font: 12px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .bf { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel-2); font-size: 12.5px; color: var(--muted); }
-  .fchip { font: 12px var(--mono); border: 1px solid var(--line-2); background: var(--panel); border-radius: 6px; padding: 3px 8px; color: var(--text); }
-  .fchip:hover { border-color: var(--agy); }
-  .fchip .op { margin-right: 5px; }
+  /* antigravity log: offset | icon | verb + target | duration */
+  .log { border-top: 1px solid var(--line); padding: 4px 0; }
+  .row { display: grid; grid-template-columns: 40px 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 2px 14px; font-size: 13px; min-height: 30px; }
+  .row .off { color: var(--text-3); font-size: 12px; text-align: right; }
+  .row .ic { color: var(--text-3); display: grid; place-items: center; }
+  .row.live .ic { color: var(--agy); }
+  .row .what { display: flex; gap: 6px; min-width: 0; align-items: baseline; }
+  .row .verb { color: var(--text-2); white-space: nowrap; }
+  .row .tgt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+  .row .tgt.internal { color: var(--text-3); }
+  .row button.tgt, .flink { background: none; border: 0; padding: 3px 0; min-height: 24px; text-align: left; color: var(--agy);
+    text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--agy) 45%, transparent); text-underline-offset: 2px; }
+  .row button.tgt:hover, .flink:hover { text-decoration-color: currentColor; }
+  .row .x { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+  .row .d { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+  .row.think .verb { color: var(--text-3); }
+  .row.err .ic, .row.err .verb, .row.err .d { color: var(--bad); }
+  .reply { border-top: 1px solid var(--line); padding: 10px 14px 12px 66px; }
+  .notice { margin: 8px 14px; padding: 8px 11px; border-radius: var(--r); font-size: 13px; }
+  .notice.warn { background: var(--tint-warn); box-shadow: inset 2px 0 0 var(--warn); }
+  .notice.bad { background: var(--tint-bad); box-shadow: inset 2px 0 0 var(--bad); font: 12px var(--mono); white-space: pre-wrap; }
+  .bf { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-2); }
+  .bf .res { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .bf .res.done { color: var(--ok); } .bf .res.failed, .bf .res.cancelled { color: var(--bad); }
+  .bf .files { display: flex; gap: 12px; flex-wrap: wrap; }
+  .flink { font: 12px var(--mono); }
+  .op { font-weight: 700; display: inline-block; width: 12px; text-align: center; text-decoration: none; }
   .op.add { color: var(--ok); } .op.mod { color: var(--warn); } .op.del { color: var(--bad); }
-  .sys { align-self: center; font-size: 12.5px; color: var(--faint); display: flex; align-items: center; gap: 8px; padding: 4px 12px; border: 1px dashed var(--line-2); border-radius: 999px; }
-  .sys b { color: var(--user); font-weight: 600; }
-  .jump { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--agy); color: #06101f; border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 650; box-shadow: 0 8px 24px rgba(0,0,0,.4); z-index: 5; }
 
-  /* right panel */
-  .card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  .card h2 { font-size: 13px; margin: 0 0 12px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
-  .card h2 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--agy); box-shadow: 0 0 8px var(--agy); }
-  .field { display: grid; gap: 6px; margin-bottom: 12px; }
-  .field > span { font-size: 12px; color: var(--muted); }
-  .field select, .field input[type=number] { width: 100%; background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 10px; }
-  .seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 3px; gap: 3px; }
-  .seg button { background: none; border: 0; border-radius: 6px; padding: 6px 4px; font-size: 12px; color: var(--muted); }
-  .seg button.on { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
-  .hint { font-size: 11.5px; color: var(--faint); line-height: 1.45; }
-  .hint.warn { color: var(--warn); }
-  .btn { border: 1px solid var(--line-2); background: var(--panel); border-radius: 8px; padding: 8px 12px; font-weight: 600; font-size: 13px; }
-  .btn.primary { background: var(--agy); color: #06101f; border-color: var(--agy); }
-  .btn.danger { color: var(--bad); border-color: rgba(240,97,109,.45); }
-  .btn:disabled { opacity: .4; cursor: not-allowed; }
-  .row { display: flex; gap: 8px; align-items: center; }
-  .saved { font-size: 12px; color: var(--ok); }
-  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; }
-  .stat .k { font-size: 11px; color: var(--faint); }
-  .stat .v { font: 600 16px/1.3 var(--mono); }
-  .files { display: grid; gap: 4px; }
-  .files button { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .files button:hover { border-color: var(--agy); }
+  .event { padding: 2px 0 18px; font-size: 12.5px; color: var(--text-3); }
+  .event b { color: var(--text-2); font-weight: 600; }
+
+  .empty { max-width: 440px; margin: 12vh 0 0 30px; color: var(--text-2); }
+  .empty h2 { font-size: 16px; color: var(--text); margin: 0 0 6px; font-weight: 600; }
+  .empty p { margin: 0; }
+
+  .jump { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 6; background: var(--text); color: var(--bg); border: 0; border-radius: 999px; padding: 7px 14px; font-weight: 600; font-size: 12.5px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+
+  /* ---------- inspector ---------- */
+  .field { display: grid; gap: 6px; margin-bottom: 14px; }
+  .field > span, .field > legend { font-size: 12.5px; color: var(--text-2); padding: 0; }
+  fieldset.field { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
+  .field select, .field input { width: 100%; background: var(--bg); border: 1px solid var(--control); border-radius: var(--r); padding: 6px 9px; color: var(--text); }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 2px; background: var(--raised); border: 1px solid var(--control); border-radius: var(--r); }
+  .seg button { background: transparent; border: 0; border-radius: 4px; padding: 5px 2px; font-size: 12.5px; color: var(--text-2); position: relative; }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-checked="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
+  .seg button:focus-visible { outline-offset: -2px; z-index: 1; }
+  .help { font-size: 12px; color: var(--text-3); margin: -6px 0 14px; }
+  .help.warn { color: var(--warn); }
+  .btn { border: 1px solid var(--control); background: var(--raised); border-radius: var(--r); padding: 6px 12px; font-weight: 600; font-size: 13px; color: var(--text); min-height: 30px; }
+  .btn:hover { border-color: var(--text-3); }
+  .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .actions { display: flex; align-items: center; gap: 10px; }
+  .saved { font-size: 12.5px; color: var(--ok); }
+  .run-for { margin: -6px 0 12px; font-size: 12.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  dl.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 0; }
+  dl.stats div { min-width: 0; }
+  dl.stats dt { font-size: 12px; color: var(--text-3); }
+  dl.stats dd { margin: 1px 0 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .flist { display: grid; gap: 1px; }
+  .flist button { display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 0; border-radius: 4px; padding: 4px 6px; margin: 0 -6px; min-height: 28px; color: var(--text); font: 12px var(--mono); min-width: 0; }
+  .flist button:hover { background: var(--raised); }
+  .flist button .f { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .muted { color: var(--text-3); font-size: 12.5px; margin: 0; }
   .docs { display: flex; gap: 8px; flex-wrap: wrap; }
 
-  /* viewer */
-  dialog { width: min(1000px, 92vw); max-height: 86vh; padding: 0; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
-  dialog::backdrop { background: rgba(3,5,8,.7); backdrop-filter: blur(3px); }
-  .vh { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  /* ---------- viewer ---------- */
+  dialog { width: min(980px, 94vw); max-height: 86vh; padding: 0; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgba(0,0,0,.45); }
+  dialog::backdrop { background: rgba(10, 11, 13, .55); }
+  .vh { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .vh .p { font: 600 13px var(--mono); overflow-wrap: anywhere; }
-  .vh .m { color: var(--faint); font-size: 12px; margin-left: auto; white-space: nowrap; }
+  .vh .m { color: var(--text-3); font-size: 12.5px; margin-left: auto; white-space: nowrap; }
   .vb { overflow: auto; max-height: calc(86vh - 52px); }
-  .code { display: grid; grid-template-columns: auto 1fr; font: 12.5px/1.6 var(--mono); }
-  .code .ln { color: var(--faint); text-align: right; padding: 10px 12px; user-select: none; border-right: 1px solid var(--line); white-space: pre; background: #0c0f15; }
-  .code pre { margin: 0; padding: 10px 14px; white-space: pre; overflow: visible; }
-  .vb .md { padding: 16px 20px; }
+  .code { display: grid; grid-template-columns: auto 1fr; font: 12px/1.6 var(--mono); }
+  .code .ln { color: var(--text-3); text-align: right; padding: 10px 12px; user-select: none; border-right: 1px solid var(--line); white-space: pre; background: var(--bg); }
+  .code pre { margin: 0; padding: 10px 14px; white-space: pre; }
+  .vb > .md { padding: 18px 22px; }
 
-  @media (max-width: 1180px) { main.grid { grid-template-columns: 230px minmax(0, 1fr); } aside.right { display: none; } }
-  @media (max-width: 760px) {
-    main.grid { grid-template-columns: 1fr; } aside.left { display: none; } .pipeline { display: none; }
-    header.top { gap: 10px; padding: 0 12px; }
-    .proj { font-size: 0; min-width: 0; flex: 1; } .proj select { font-size: 13px; width: 100%; max-width: none; }
-    .conn { display: none; } .spacer { display: none; }
-    .feed { padding: 16px 12px 100px; } .msg { grid-template-columns: 28px minmax(0, 1fr); gap: 8px; } .av { width: 28px; height: 28px; }
+  /* ---------- narrower widths (the IDE side panel) ---------- */
+  @media (max-width: 1180px) {
+    main.grid { grid-template-columns: 220px minmax(0, 1fr); }
+    aside.inspector { position: fixed; top: var(--header-h); right: 0; bottom: 0; width: min(320px, 92vw); z-index: 8; box-shadow: -12px 0 30px rgba(0,0,0,.3); display: none; }
+    body.show-inspector aside.inspector { display: block; }
+    #btn-agent { display: inline-flex; }
   }
-  @media (max-width: 420px) { .brand { font-size: 0; gap: 0; } }
+  @media (max-width: 860px) {
+    main.grid { grid-template-columns: minmax(0, 1fr); }
+    aside.tasks { position: fixed; top: var(--header-h); left: 0; bottom: 0; width: min(280px, 88vw); z-index: 8; box-shadow: 12px 0 30px rgba(0,0,0,.3); display: none; }
+    body.show-tasks aside.tasks { display: block; }
+    #btn-tasks { display: inline-flex; }
+    .taskbar { padding: 12px 16px 10px; }
+    .feed { padding: 16px 16px 120px; }
+    .turn { grid-template-columns: 14px minmax(0, 1fr); gap: 0 8px; }
+    .row { grid-template-columns: 34px 16px minmax(0, 1fr) auto; padding: 2px 10px; gap: 6px; }
+    .reply { padding-left: 14px; }
+    .brand > span:last-child, .sep { display: none; }
+  }
+  @media (max-width: 560px) {
+    header.top { flex-wrap: wrap; padding: 6px 12px; row-gap: 4px; }
+    .now { order: 9; flex-basis: 100%; padding-bottom: 2px; }
+    .conn { display: none; }
+    .project { max-width: none; flex: 1; }
+  }
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="brand"><span class="mark"><i></i><b></b><i></i></span>Antigravity Bridged</div>
-  <span class="live">LIVE</span>
-  <div class="spacer"></div>
-  <label class="proj">Project <select id="project"></select></label>
-  <span class="conn" id="conn">Connecting…</span>
+<header class="top" id="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span>Antigravity Bridged</span></div>
+  <span class="sep" aria-hidden="true"></span>
+  <select class="project" id="project" aria-label="Project"></select>
+  <div class="now idle" id="now"><span class="what">Connecting</span></div>
+  <button class="stop" id="stop" type="button" hidden>Stop</button>
+  <button class="hbtn" id="btn-tasks" type="button" aria-controls="tasks-pane" aria-expanded="false">Tasks</button>
+  <button class="hbtn" id="btn-agent" type="button" aria-controls="inspector" aria-expanded="false">Agent</button>
+  <span class="conn" id="conn" role="status">Offline</span>
 </header>
+<div class="sr-only" id="sr-status" role="status" aria-atomic="true"></div>
 
 <main class="grid">
-  <aside class="left">
-    <div class="label">Tasks</div>
-    <button class="task active" data-task="" id="all-btn">
-      <span class="t1"><span class="ttl">All activity</span></span>
-      <span class="t2" id="all-sub">Everything, live</span>
+  <aside class="tasks" id="tasks-pane" aria-labelledby="tasks-h">
+    <h2 class="sec" id="tasks-h" tabindex="-1">Tasks</h2>
+    <button class="task task-all" type="button" data-key="" id="all-btn">
+      <span class="st"></span><span class="ttl">All activity</span>
     </button>
     <div id="tasks"></div>
   </aside>
 
-  <section class="center" id="center">
-    <div class="taskhead">
-      <div>
-        <h1 id="th-title">All activity</h1>
-        <div class="sub" id="th-sub">Claude ↔ Antigravity</div>
+  <section class="center" id="center" aria-labelledby="th-title">
+    <div class="taskbar" id="taskbar">
+      <div class="titlerow"><h1 id="th-title">All activity</h1><span id="th-chip"></span></div>
+      <div class="sub" id="th-sub"></div>
+      <ol class="stepper" id="stepper" aria-label="Progress" hidden></ol>
+      <div class="tabs" role="tablist" aria-label="View">
+        <button type="button" role="tab" id="tab-transcript" aria-controls="feed" aria-selected="true">Transcript</button>
+        <button type="button" role="tab" id="tab-map" aria-controls="mapview" aria-selected="false" tabindex="-1">Live map</button>
       </div>
-      <div class="pipeline" id="pipeline" hidden></div>
     </div>
-    <div class="feed" id="feed"></div>
-    <button class="jump" id="jump" hidden>New activity ↓</button>
-  </section>
-
-  <aside class="right">
-    <div class="card">
-      <h2><span class="dot"></span>Antigravity agent</h2>
-      <label class="field"><span>Model</span>
-        <select id="cfg-model"><option value="">Let Claude choose (Antigravity default)</option></select>
-      </label>
-      <div class="field"><span>Mode</span>
-        <div class="seg" id="cfg-mode">
-          <button data-v="">Claude</button><button data-v="accept-edits">Edit</button><button data-v="auto">Auto</button><button data-v="plan">Plan</button>
+    <div class="feed" id="feed" role="log" aria-live="off" aria-label="Transcript"></div>
+    <div class="mapview" id="mapview" role="tabpanel" aria-labelledby="tab-map" hidden>
+      <div class="mapbar">
+        <span class="mapmode" id="map-mode">Idle</span>
+        <span class="mapsum" id="map-sum"></span>
+        <div class="replay">
+          <div class="rprog" id="map-prog" hidden><span id="map-clock">0:00 / 0:00</span><span class="rbar" aria-hidden="true"><span id="map-bar"></span></span></div>
+          <button class="btn" type="button" id="map-replay">Replay task</button>
+          <div class="speed" role="radiogroup" aria-label="Replay speed">
+            <button type="button" role="radio" data-s="1" aria-checked="false">1×</button>
+            <button type="button" role="radio" data-s="4" aria-checked="true">4×</button>
+            <button type="button" role="radio" data-s="16" aria-checked="false">16×</button>
+          </div>
         </div>
       </div>
-      <label class="field"><span>Terminal commands</span>
-        <select id="cfg-cmd">
-          <option value="">Let Claude decide (off unless you allowed it)</option>
-          <option value="true">Allow: installs, tests, builds</option>
-          <option value="false">Block: files only</option>
-        </select>
-      </label>
-      <p class="hint warn" id="cmd-warn" hidden>Antigravity will run any command without asking. Allow this only for projects you trust.</p>
-      <label class="field"><span>Time limit per run (minutes)</span>
-        <input type="number" id="cfg-timeout" min="1" max="240" placeholder="30">
-      </label>
-      <div class="row"><button class="btn primary" id="cfg-save">Apply</button><span class="saved" id="cfg-saved" hidden>Saved · used from the next run</span></div>
-      <p class="hint" style="margin:10px 0 0">Your choices override Claude's. Claude is told which settings you set.</p>
+      <div class="stage" id="stage"><svg id="map" aria-hidden="true"></svg></div>
+      <ol class="ticker" id="ticker" aria-label="Recent activity"></ol>
     </div>
+    <button class="jump" id="jump" type="button" hidden>Jump to latest</button>
+  </section>
 
-    <div class="card">
-      <h2>Live run</h2>
-      <div class="stats">
-        <div class="stat"><div class="k">Status</div><div class="v" id="st-status">—</div></div>
-        <div class="stat"><div class="k">Elapsed</div><div class="v" id="st-elapsed">—</div></div>
-        <div class="stat"><div class="k">Actions</div><div class="v" id="st-steps">0</div></div>
-        <div class="stat"><div class="k">Tokens</div><div class="v" id="st-tokens">0</div></div>
+  <aside class="inspector" id="inspector" aria-labelledby="agent-h">
+    <h2 class="sec" id="agent-h" tabindex="-1">Agent</h2>
+    <label class="field"><span>Model</span>
+      <select id="cfg-model"><option value="">Default</option></select>
+    </label>
+    <fieldset class="field">
+      <legend>Mode</legend>
+      <div class="seg" id="cfg-mode" role="radiogroup" aria-label="Mode" aria-describedby="mode-help">
+        <button type="button" role="radio" data-v="" aria-checked="false">Claude</button>
+        <button type="button" role="radio" data-v="accept-edits" aria-checked="false">Edit</button>
+        <button type="button" role="radio" data-v="auto" aria-checked="false">Auto</button>
+        <button type="button" role="radio" data-v="plan" aria-checked="false">Plan</button>
       </div>
-      <button class="btn danger" id="stop" disabled style="width:100%">Stop Antigravity</button>
-    </div>
+    </fieldset>
+    <p class="help" id="mode-help"></p>
+    <label class="field"><span>Terminal commands</span>
+      <select id="cfg-cmd" aria-describedby="cmd-help">
+        <option value="">Claude decides</option>
+        <option value="true">Allow</option>
+        <option value="false">Block</option>
+      </select>
+    </label>
+    <p class="help" id="cmd-help"></p>
+    <label class="field"><span>Time limit per run, in minutes</span>
+      <input type="number" id="cfg-timeout" min="1" max="240" placeholder="30">
+    </label>
+    <div class="actions"><button class="btn primary" id="cfg-save" type="button">Apply settings</button><span class="saved" id="cfg-saved" role="status"></span></div>
+    <p class="muted" style="margin-top:10px">Your settings override Claude's, and Claude is told which ones you set.</p>
 
-    <div class="card">
-      <h2>Files touched</h2>
-      <div class="files" id="files"><span class="hint">Files Antigravity writes or edits show up here.</span></div>
-    </div>
+    <h2 class="sec">This run</h2>
+    <p class="run-for" id="run-for">No task yet</p>
+    <dl class="stats">
+      <div><dt>Status</dt><dd id="st-status">Idle</dd></div>
+      <div><dt>Elapsed</dt><dd id="st-elapsed">0s</dd></div>
+      <div><dt>Actions</dt><dd id="st-steps">0</dd></div>
+      <div><dt>Tokens</dt><dd id="st-tokens">0</dd></div>
+    </dl>
 
-    <div class="card" id="docs-card" hidden>
-      <h2>Documents</h2>
+    <h2 class="sec">Changed files</h2>
+    <div class="flist" id="files"><p class="muted">Files Antigravity writes or edits will be listed here.</p></div>
+
+    <div id="docs-sec" hidden>
+      <h2 class="sec">Documents</h2>
       <div class="docs" id="docs"></div>
     </div>
   </aside>
 </main>
 
-<dialog id="viewer">
-  <div class="vh"><span class="p" id="v-path"></span><span class="m" id="v-meta"></span><button class="btn" id="v-close">Close</button></div>
-  <div class="vb" id="v-body"></div>
+<dialog id="viewer" aria-labelledby="v-path">
+  <div class="vh"><span class="p" id="v-path"></span><span class="m" id="v-meta"></span><button class="btn" id="v-close" type="button">Close</button></div>
+  <div class="vb" id="v-body" tabindex="0" role="region" aria-label="File contents"></div>
 </dialog>
 
 <script>
@@ -311,16 +483,58 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
-  const state = {
-    project: null, projects: [], tasks: [], config: {}, models: [],
-    events: [], selected: "", es: null, runCards: new Map(), stepRows: new Map(),
+  // Theme: ?theme=dark|light (the IDE passes its own), otherwise the OS setting.
+  const params = new URLSearchParams(location.search);
+  const forced = params.get("theme");
+  const mq = matchMedia("(prefers-color-scheme: light)");
+  const applyTheme = () => {
+    document.documentElement.dataset.theme = forced === "light" || forced === "dark" ? forced : (mq.matches ? "light" : "dark");
+    window.dispatchEvent(new Event("agb-theme"));
   };
+  applyTheme(); mq.addEventListener?.("change", applyTheme);
+
+  // ---------- icons (static, trusted markup) ----------
+  const ICONS = {
+    read: '<path d="M2 8s2.2-4.5 6-4.5S14 8 14 8s-2.2 4.5-6 4.5S2 8 2 8z"/><circle cx="8" cy="8" r="1.8"/>',
+    edit: '<path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/>',
+    write: '<path d="M9 2H4.5A1.5 1.5 0 0 0 3 3.5v9A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V6z"/><path d="M9 2v4h4M8 8.5v3.5M6.25 10.25h3.5"/>',
+    folder: '<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/>',
+    search: '<circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/>',
+    run: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 7l2 1.5L5 10M8.5 10.5H11"/>',
+    globe: '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.8 1.7 2.6 3.7 2.6 6S9.8 12.3 8 14M8 2C6.2 3.7 5.4 5.7 5.4 8s.8 4.3 2.6 6"/>',
+    think: '<circle cx="4" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="12" cy="8" r=".9"/>',
+    shield: '<path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/>',
+    split: '<path d="M4 3v4a3 3 0 0 0 3 3h5M12 10l-2-2M12 10l-2 2M4 13V10"/>',
+    dot: '<circle cx="8" cy="8" r="2"/>',
+    check: '<path d="M3.5 8.5l3 3 6-7"/>',
+    checkCircle: '<circle cx="8" cy="8" r="6"/><path d="M5.5 8.2l1.8 1.8 3.4-3.8"/>',
+    half: '<circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor" stroke="none"/>',
+    xCircle: '<circle cx="8" cy="8" r="6"/><path d="M6 6l4 4M10 6l-4 4"/>',
+    circle: '<circle cx="8" cy="8" r="6"/>',
+    redo: '<path d="M12.5 5.5H6a3.5 3.5 0 0 0 0 7h4"/><path d="M10 3l2.5 2.5L10 8"/>',
+  };
+  function icon(name) {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("class", "i"); s.setAttribute("aria-hidden", "true");
+    s.innerHTML = ICONS[name] || ICONS.dot;
+    return s;
+  }
+
+  const state = { project: null, tasks: [], config: {}, events: [], selected: "", es: null, runs: new Map(), rows: new Map(), runStart: new Map(), live: null, lastStatus: new Map() };
 
   // ---------- tiny markdown (escaped first, so task text can never inject HTML) ----------
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   function inline(s) {
-    return s.replace(/\[([^\]]+)\]\([^)\s]+\)/g, '<span class="lnk">$1</span>')
-      .replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    // Backtick spans stay as written; elsewhere, code-looking tokens are set in monospace.
+    return s.split(/(`[^`]+`)/).map((part, i) => {
+      if (i % 2) return `<code>${part.slice(1, -1)}</code>`;
+      return part
+        .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "<code>$1</code>")
+        .replace(/&lt;\/?[a-z](?:(?!&gt;|&lt;).){0,140}&gt;/gi, (m) => `<code>${m}</code>`)
+        .replace(/(^|[\s(])([A-Za-z_$][\w$.]*\([^()\s]{0,40}\))/g, "$1<code>$2</code>")
+        .replace(/(^|[\s(])([.#][a-z][\w-]{1,40})(?=[\s,.;:)]|$)/g, "$1<code>$2</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    }).join("");
   }
   function md(src) {
     const lines = esc(src || "").split(/\r?\n/);
@@ -329,14 +543,13 @@
     const flushList = () => { if (inList) { html += "</ul>"; inList = false; } };
     for (const line of lines) {
       if (/^```/.test(line)) {
-        if (inCode) { html += `<pre><code>${code.join("\n")}</code></pre>`; code = []; inCode = false; }
-        else { flushPara(); flushList(); inCode = true; }
+        if (inCode) { html += `<pre><code>${code.join("\n")}</code></pre>`; code = []; inCode = false; } else { flushPara(); flushList(); inCode = true; }
         continue;
       }
       if (inCode) { code.push(line); continue; }
       const h = line.match(/^(#{1,3})\s+(.*)$/);
       const li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
-      if (h) { flushPara(); flushList(); html += `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`; }
+      if (h) { flushPara(); flushList(); html += `<h${h[1].length + 2}>${inline(h[2])}</h${h[1].length + 2}>`; }
       else if (li) {
         flushPara();
         if (!inList) { html += "<ul>"; inList = true; }
@@ -346,16 +559,26 @@
     }
     if (inCode) html += `<pre><code>${code.join("\n")}</code></pre>`;
     flushPara(); flushList();
-    return html;
+    return html.replace(/<h([3-5])>/g, '<h$1 class="mdh">');
   }
-  function mdNode(src, cls) { const d = el("div", `md ${cls || ""}`); d.innerHTML = md(src); return d; }
+  const mdNode = (src) => { const d = el("div", "md"); d.innerHTML = md(src); return d; };
 
   // ---------- formatting ----------
-  const clock = (ts) => { try { return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); } catch { return ""; } };
-  const dur = (s) => { if (s == null || !isFinite(s)) return ""; s = Math.round(s); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; };
-  const ago = (ts) => { const s = (Date.now() - new Date(ts)) / 1000; if (!isFinite(s)) return ""; if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)}m ago`; if (s < 86400) return `${Math.floor(s / 3600)}h ago`; return `${Math.floor(s / 86400)}d ago`; };
-  const fmtTok = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n || 0));
-  const statusText = (s) => String(s || "").replace(/_/g, " ");
+  const clock = (ts) => { try { return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
+  const dur = (s) => { if (s == null || !isFinite(s)) return ""; s = Math.max(0, Math.round(s)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; };
+  const offset = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+  const ago = (ts) => { const s = (Date.now() - new Date(ts)) / 1000; if (!isFinite(s)) return ""; if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)} min ago`; if (s < 86400) return `${Math.floor(s / 3600)} h ago`; return `${Math.floor(s / 86400)} d ago`; };
+  const tok = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n || 0));
+  const STATUS = { running: "Running", awaiting_review: "In review", approved: "Approved", changes_requested: "Changes requested", failed: "Failed", cancelled: "Stopped", created: "Queued" };
+  const statusText = (s) => STATUS[s] || String(s || "").replace(/_/g, " ");
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const OPS = { add: ["A", "Added"], mod: ["M", "Modified"], del: ["D", "Deleted"] };
+  function opMark(op) {
+    const f = document.createDocumentFragment();
+    const s = el("span", `op ${op}`, OPS[op][0]); s.setAttribute("aria-hidden", "true");
+    f.append(s, el("span", "sr-only", `${OPS[op][1]} `));
+    return f;
+  }
   function rel(p) {
     if (!p || !state.project) return p;
     const norm = (x) => x.replace(/\\/g, "/");
@@ -365,219 +588,372 @@
   }
 
   const TOOLS = [
-    [/^(write_to_file|write_file|create_file)$/, "✎", "Writing", true],
-    [/(replace_file_content|multi_replace|sed_file|edit|notebook_edit)/, "±", "Editing", true],
-    [/^(view_file|read_file|read_resource)$/, "◉", "Reading", true],
-    [/^(list_dir|find_by_name)$/, "▤", "Browsing files", false],
-    [/(grep_search|search)/, "⌕", "Searching", false],
-    [/^(run_command|send_command_input|command_status)$/, "›_", "Running", false],
-    [/^(read_url_content|open_browser_url)$/, "⇲", "Opening", false],
-    [/^browser_|_browser/, "◐", "Using the browser", false],
-    [/subagent/, "◇", "Delegating", false],
-    [/^(ask_permission|ask_custom_permission)$/, "!", "Asking permission", false],
+    [/^(write_to_file|write_file|create_file)$/, "write", "Created", "Creating", true],
+    [/edit|replace_file_content|multi_replace|sed_file/, "edit", "Edited", "Editing", true],
+    [/^(view_file|read_file|read_resource)$/, "read", "Read", "Reading", true],
+    [/^(list_dir|find_by_name)$/, "folder", "Listed", "Listing", false],
+    [/search/, "search", "Searched", "Searching", false],
+    [/^(run_command|send_command_input|command_status)$/, "run", "Ran", "Running", false],
+    [/^(read_url_content|open_browser_url)$|browser/, "globe", "Browsed", "Browsing", false],
+    [/subagent/, "split", "Delegated", "Delegating", false],
+    [/permission/, "shield", "Asked permission", "Asking permission", false],
   ];
-  function describeTool(name, params) {
-    const hit = TOOLS.find(([re]) => re.test(name || "")) || [null, "•", name || "Working", false];
+  function describe(name, params, live) {
+    const hit = TOOLS.find(([re]) => re.test(name || "")) || [null, "dot", name || "Worked", name || "Working", false];
     const p = params || {};
-    const target = p.Path || p.AbsolutePath || p.TargetFile || p.File || p.FilePath || p.CommandLine || p.Command
+    const raw = p.Path || p.AbsolutePath || p.TargetFile || p.File || p.FilePath || p.CommandLine || p.Command
       || p.Query || p.SearchPath || p.DirectoryPath || p.Url || p.SearchDirectory || p.Pattern || "";
-    const isFile = hit[3] && typeof target === "string" && target && !/\s{2}/.test(target);
-    return { icon: hit[1], verb: hit[2], target: typeof target === "string" ? rel(target) : JSON.stringify(target), isFile };
+    const target = typeof raw === "string" ? rel(raw) : JSON.stringify(raw);
+    return { icon: hit[1], verb: live ? hit[3] : hit[2], target, isFile: hit[4] && Boolean(target), writes: hit[1] === "write" || hit[1] === "edit" };
   }
+  const internal = (f) => /^\.bridge\//.test(f || "");
+
+  // Re-render a list without losing keyboard focus: remember the focused item's key, restore it after.
+  function keepFocus(container, render) {
+    const a = document.activeElement;
+    const key = a && container.contains(a) && a.dataset ? a.dataset.key : undefined;
+    render();
+    if (key !== undefined) container.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+  }
+  const announce = (text) => { $("sr-status").textContent = text; };
 
   // ---------- API ----------
   const api = (path, opts) => fetch(path, opts).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
   const q = () => `project=${encodeURIComponent(state.project)}`;
 
-  // ---------- projects ----------
   async function loadProjects() {
     const { projects } = await api("/api/projects");
-    state.projects = projects;
-    const fromUrl = new URLSearchParams(location.search).get("project");
-    const sel = $("project");
-    sel.textContent = "";
-    if (!projects.length) { sel.append(el("option", null, "No projects yet")); renderEmpty(true); return; }
-    for (const p of projects) { const o = el("option", null, `${p.name} — ${p.dir}`); o.value = p.dir; sel.append(o); }
-    const pick = projects.find((p) => fromUrl && p.dir.toLowerCase() === fromUrl.toLowerCase()) || projects[0];
+    const sel = $("project"); sel.textContent = "";
+    if (!projects.length) { sel.append(el("option", null, "No projects")); renderEmpty(true); setNow("Waiting for Claude to send a task", { idle: true }); return; }
+    for (const p of projects) { const o = el("option", null, p.name); o.value = p.dir; o.title = p.dir; sel.append(o); }
+    const want = params.get("project");
+    const pick = projects.find((p) => want && p.dir.toLowerCase() === want.toLowerCase()) || projects[0];
     sel.value = pick.dir;
     openProject(pick.dir);
   }
   $("project").addEventListener("change", (e) => openProject(e.target.value));
 
   function openProject(dir) {
-    state.project = dir; state.events = []; state.selected = "";
-    history.replaceState(null, "", `/?project=${encodeURIComponent(dir)}`);
+    vizStopReplay();
+    state.project = dir; state.events = []; state.selected = ""; state.lastStatus.clear();
+    const u = new URLSearchParams(location.search); u.set("project", dir); history.replaceState(null, "", `/?${u}`);
     if (state.es) state.es.close();
     rebuildFeed();
     const es = new EventSource(`/api/stream?${q()}`);
     state.es = es;
-    es.addEventListener("ready", () => { document.body.classList.add("connected"); $("conn").textContent = "Live"; });
+    viz.booted = false;
+    // Every (re)connection starts with the full history: replace, never append, and
+    // never animate it as if it were happening now.
+    let firstBatch = true;
+    es.addEventListener("open", () => { firstBatch = true; viz.booted = false; });
+    es.addEventListener("ready", () => {
+      document.body.classList.add("connected"); $("conn").textContent = "Connected";
+      viz.booted = true; vizRebuild();
+    });
     es.addEventListener("state", (e) => applyState(JSON.parse(e.data)));
     es.addEventListener("reset", () => { state.events = []; rebuildFeed(); });
     es.addEventListener("timeline", (e) => {
       const batch = JSON.parse(e.data);
+      if (firstBatch) {
+        firstBatch = false;
+        state.events = []; state.live = null;
+        for (const ev of batch) { state.events.push(ev); track(ev); }
+        rebuildFeed(); afterRender(true, false);
+        return;
+      }
       const stick = nearBottom();
-      for (const ev of batch) { state.events.push(ev); if (matches(ev)) renderEvent(ev); }
-      afterRender(stick, batch.some(matches));
+      let shown = false;
+      for (const ev of batch) { state.events.push(ev); track(ev); if (matches(ev)) { renderEvent(ev); shown = true; } if (viz.booted) vizLive(ev); }
+      afterRender(stick, shown);
     });
-    es.onerror = () => { document.body.classList.remove("connected"); $("conn").textContent = "Reconnecting…"; };
+    es.onerror = () => { document.body.classList.remove("connected"); $("conn").textContent = "Reconnecting"; viz.booted = false; };
   }
 
-  // ---------- state: tasks, config ----------
-  function applyState(s) {
-    state.tasks = s.tasks; state.config = s.config || {};
-    renderTasks(); renderConfig(); renderHead(); renderStats(); renderDocs();
-    document.body.classList.toggle("busy", s.tasks.some((t) => t.status === "running"));
+  // ---------- header: what is happening right now ----------
+  function setNow(text, { busy = false, since = null, strong = null, idle = false } = {}) {
+    const box = $("now"); box.textContent = ""; box.classList.toggle("idle", idle);
+    if (busy) box.append(el("span", "ring"));
+    const w = el("span", "what");
+    if (strong) { w.append(document.createTextNode(`${text} `), el("b", null, strong)); } else w.textContent = text;
+    box.append(w);
+    if (since) { const t = el("span", "t"); t.dataset.since = since; t.textContent = dur((Date.now() - new Date(since)) / 1000); box.append(t); }
   }
-
-  function renderTasks() {
-    const box = $("tasks");
-    box.textContent = "";
-    const list = [...state.tasks].reverse();
-    $("all-sub").textContent = `${state.tasks.length} task${state.tasks.length === 1 ? "" : "s"} · everything, live`;
-    for (const t of list) {
-      const b = el("button", `task${state.selected === t.id ? " active" : ""}`);
-      b.dataset.task = t.id;
-      const t1 = el("span", "t1");
-      t1.append(el("span", "num", t.id.split("-")[0]), el("span", "ttl", t.title));
-      const t2 = el("span", "t2");
-      t2.append(el("span", `pill ${t.status}`, statusText(t.status)), el("span", null, `${t.runs.length} run${t.runs.length === 1 ? "" : "s"}`), el("span", null, ago(t.updated_at)));
-      b.append(t1, t2);
-      box.append(b);
-    }
-    $("all-btn").classList.toggle("active", !state.selected);
+  function track(ev) {
+    if (ev.actor !== "antigravity") return;
+    const key = `${ev.task}#${ev.run}`;
+    if (ev.kind === "run_start") state.runStart.set(key, ev.ts);
+    const since = state.runStart.get(key);
+    if (ev.kind === "run_start") state.live = { text: "Antigravity is starting", since };
+    else if (ev.kind === "thinking") state.live = { text: "Antigravity is thinking", since };
+    else if (ev.kind === "tool" && ev.state === "ACTIVE") { const d = describe(ev.tool, ev.params, true); state.live = { text: `Antigravity is ${d.verb.toLowerCase()}`, strong: d.target, since }; }
+    else if (ev.kind === "run_end") state.live = null;
   }
-  document.querySelector("aside.left").addEventListener("click", (e) => {
-    const b = e.target.closest(".task"); if (!b) return;
-    state.selected = b.dataset.task || "";
-    renderTasks(); renderHead(); renderStats(); renderDocs(); rebuildFeed();
-  });
-
-  const currentTask = () => state.tasks.find((t) => t.id === state.selected)
-    || (!state.selected ? state.tasks.find((t) => t.status === "running") || state.tasks[state.tasks.length - 1] : null);
-
-  function renderHead() {
-    const t = state.selected ? currentTask() : null;
-    $("th-title").textContent = t ? t.title : "All activity";
-    $("th-sub").textContent = t ? `${t.id} · ${t.runs.length} run${t.runs.length === 1 ? "" : "s"}${t.conversation_id ? ` · conv ${t.conversation_id.slice(0, 8)}` : ""}` : "Claude ↔ Antigravity, as it happens";
-    const pipe = $("pipeline");
-    if (!t) { pipe.hidden = true; return; }
-    pipe.hidden = false; pipe.textContent = "";
-    const s = t.status;
-    const last = t.runs[t.runs.length - 1];
-    const stages = [
-      ["Spec", "done"],
-      ["Build", s === "running" ? "now" : (s === "failed" || s === "cancelled") ? "bad" : "done"],
-      ["Review", s === "awaiting_review" ? "now" : s === "changes_requested" ? "now" : s === "approved" ? "done" : ""],
-      ["Approved", s === "approved" ? "done" : ""],
-    ];
-    if (s === "running" && last && last.kind === "followup") stages[1][0] = `Fix #${last.n - 1}`;
-    stages.forEach(([name, cls], i) => {
-      if (i) pipe.append(el("span", "arrow", "→"));
-      const st = el("span", `stage ${cls}`); st.append(el("i"), document.createTextNode(name)); pipe.append(st);
-    });
+  function renderNow() {
+    const open = new Set(activeFromEvents());
+    const all = state.tasks.filter((t) => t.status === "running" || open.has(t.id));
+    const sel = state.selected && all.find((t) => t.id === state.selected);
+    const running = sel || all[all.length - 1];
+    $("stop").hidden = !running;
+    if (running) { $("stop").dataset.task = running.id; $("stop").textContent = all.length > 1 && !sel ? "Stop latest" : "Stop"; }
+    if (all.length > 1 && !sel) return setNow(`${all.length} agents are working. Latest:`, { busy: true, strong: running.title });
+    if (running && state.live) return setNow(state.live.text, { busy: true, since: state.live.since, strong: state.live.strong });
+    if (running) return setNow("Antigravity is working on", { busy: true, strong: running.title });
+    const last = state.tasks[state.tasks.length - 1];
+    if (!last) return setNow("Waiting for Claude to send a task", { idle: true });
+    if (last.status === "awaiting_review") return setNow("Claude is reviewing", { strong: last.title });
+    setNow(`Idle. Last task ${statusText(last.status).toLowerCase()} ${ago(last.updated_at)}:`, { idle: true, strong: last.title });
   }
-
-  function renderStats() {
-    const t = currentTask();
-    const evs = state.events.filter((e) => t && e.task === t.id);
-    const actions = evs.filter((e) => e.kind === "tool" && e.state === "DONE").length;
-    const tokens = evs.filter((e) => e.kind === "result").reduce((a, e) => a + (e.usage?.total_tokens || 0), 0);
-    $("st-status").textContent = t ? statusText(t.status) : "—";
-    $("st-steps").textContent = String(actions);
-    $("st-tokens").textContent = fmtTok(tokens);
-    $("stop").disabled = !(t && t.status === "running");
-    $("stop").dataset.task = t ? t.id : "";
-    renderFiles(t, evs);
-  }
-
-  function renderFiles(t, evs) {
-    const box = $("files");
-    const set = new Map();
-    for (const e of evs) {
-      if (e.kind === "tool" && e.state === "DONE") {
-        const d = describeTool(e.tool, e.params);
-        if (d.isFile && (d.verb === "Writing" || d.verb === "Editing")) set.set(d.target, d.verb === "Writing" ? "add" : "mod");
-      }
-      if (e.kind === "run_end" && e.changes) {
-        for (const f of e.changes.added || []) set.set(f, "add");
-        for (const f of e.changes.modified || []) set.set(f, "mod");
-        for (const f of e.changes.deleted || []) set.set(f, "del");
-      }
-    }
-    box.textContent = "";
-    const files = [...set].filter(([f]) => !/^\.bridge\//.test(f));
-    if (!files.length) { box.append(el("span", "hint", t ? "No files changed yet." : "Files Antigravity writes or edits show up here.")); return; }
-    for (const [f, op] of files) {
-      const b = el("button"); b.title = f;
-      b.append(el("span", `op ${op}`, op === "add" ? "+ " : op === "mod" ? "~ " : "− "), document.createTextNode(f));
-      if (op !== "del") b.addEventListener("click", () => openFile(f)); else b.disabled = true;
-      box.append(b);
-    }
-  }
-
-  function renderDocs() {
-    const t = state.selected ? currentTask() : null;
-    $("docs-card").hidden = !t;
-    if (!t) return;
-    const box = $("docs"); box.textContent = "";
-    const add = (label, which) => { const b = el("button", "btn", label); b.addEventListener("click", () => openDoc(t.id, which, label)); box.append(b); };
-    add("Spec", "spec");
-    for (let i = 0; i < t.runs.length; i++) if (t.runs[i].kind === "followup") add(`Follow-up ${t.runs[i].n}`, `followup-${t.runs[i].n}`);
-    if (t.has_report) add("Report", "report");
-  }
-
-  // elapsed timer for the live run
-  setInterval(() => {
-    const t = currentTask();
-    const last = t && t.runs[t.runs.length - 1];
-    if (!last) { $("st-elapsed").textContent = "—"; return; }
-    const end = last.finished_at ? new Date(last.finished_at) : (t.status === "running" ? new Date() : null);
-    $("st-elapsed").textContent = end ? dur((end - new Date(last.started_at)) / 1000) : dur(last.duration_seconds);
-    document.querySelectorAll("[data-live-since]").forEach((n) => { n.textContent = dur((Date.now() - new Date(n.dataset.liveSince)) / 1000); });
-  }, 1000);
-
   $("stop").addEventListener("click", async () => {
     const task = $("stop").dataset.task; if (!task) return;
-    if (!confirm("Stop Antigravity's current run? Claude will see it as cancelled.")) return;
+    if (!confirm("Stop Antigravity's current run? Claude will see it as stopped.")) return;
     try { await api(`/api/cancel?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task }) }); }
     catch (e) { alert(e.message); }
   });
 
+  // ---------- state: tasks and settings ----------
+  function applyState(s) {
+    // Announce status changes once (not every step) for screen readers.
+    for (const t of s.tasks) {
+      const prev = state.lastStatus.get(t.id);
+      if (prev && prev !== t.status) announce(`${t.title}: ${statusText(t.status)}`);
+      state.lastStatus.set(t.id, t.status);
+    }
+    state.tasks = s.tasks; state.config = s.config || {};
+    renderTasks(); renderConfig(); renderHead(); renderStats(); renderDocs(); renderNow();
+  }
+
+  function statusIcon(status) {
+    const box = el("span", `st ${status}`); box.setAttribute("aria-hidden", "true");
+    if (status === "running") box.append(el("span", "ring"));
+    else box.append(icon({ approved: "checkCircle", awaiting_review: "half", changes_requested: "redo", failed: "xCircle", cancelled: "xCircle" }[status] || "circle"));
+    return box;
+  }
+
+  function taskTokens(id) { return state.events.filter((e) => e.task === id && e.kind === "result").reduce((a, e) => a + (e.usage?.total_tokens || 0), 0); }
+
+  function renderTasks() {
+    const box = $("tasks");
+    keepFocus($("tasks-pane"), () => {
+      box.textContent = "";
+      for (const t of [...state.tasks].reverse()) {
+        const b = el("button", "task"); b.type = "button"; b.dataset.key = t.id;
+        b.setAttribute("aria-current", String(state.selected === t.id));
+        b.title = t.id;
+        const meta = el("span", "meta");
+        if (t.status !== "approved") meta.append(el("span", `flag${t.status === "failed" || t.status === "cancelled" ? " bad" : ""}`, `${statusText(t.status)}, `));
+        else meta.append(el("span", "sr-only", "Approved, "));
+        const toks = taskTokens(t.id);
+        meta.append(document.createTextNode([ago(t.updated_at), plural(t.runs.length, "run"), toks ? `${tok(toks)} tokens` : null].filter(Boolean).join(", ")));
+        b.append(statusIcon(t.status), el("span", "ttl", t.title), meta);
+        box.append(b);
+      }
+      $("all-btn").setAttribute("aria-current", String(!state.selected));
+    });
+  }
+  $("tasks-pane").addEventListener("click", (e) => {
+    const b = e.target.closest(".task"); if (!b) return;
+    vizStopReplay();
+    state.selected = b.dataset.key || "";
+    renderTasks(); renderHead(); renderStats(); renderDocs(); rebuildFeed();
+    if (viz.booted) vizRebuild();
+    if (document.body.classList.contains("show-tasks")) closeDrawers(true);
+  });
+
+  // drawers (narrow widths)
+  let drawerFrom = null;
+  function openDrawer(which) {
+    const btn = which === "tasks" ? $("btn-tasks") : $("btn-agent");
+    const isOpen = document.body.classList.contains(`show-${which === "tasks" ? "tasks" : "inspector"}`);
+    closeDrawers(false);
+    if (isOpen) { btn.focus(); return; }
+    document.body.classList.add(which === "tasks" ? "show-tasks" : "show-inspector");
+    btn.setAttribute("aria-expanded", "true");
+    drawerFrom = btn;
+    (which === "tasks" ? $("tasks-h") : $("agent-h")).focus();
+  }
+  function closeDrawers(returnFocus) {
+    const was = document.body.classList.contains("show-tasks") || document.body.classList.contains("show-inspector");
+    document.body.classList.remove("show-tasks", "show-inspector");
+    $("btn-tasks").setAttribute("aria-expanded", "false"); $("btn-agent").setAttribute("aria-expanded", "false");
+    if (was && returnFocus && drawerFrom) drawerFrom.focus();
+  }
+  // Wide screens: the button shows or hides the task list (remembered). Narrow: a drawer.
+  const wide = () => matchMedia("(min-width: 861px)").matches;
+  function setTasksHidden(hidden) {
+    document.body.classList.toggle("tasks-hidden", hidden);
+    if (wide()) $("btn-tasks").setAttribute("aria-expanded", String(!hidden));
+    $("btn-tasks").title = hidden ? "Show the task list" : "Hide the task list";
+    try { localStorage.setItem("agb.tasksHidden", hidden ? "1" : "0"); } catch { /* private mode */ }
+  }
+  try { setTasksHidden(localStorage.getItem("agb.tasksHidden") === "1"); } catch { setTasksHidden(false); }
+  $("btn-tasks").addEventListener("click", () => {
+    if (wide()) setTasksHidden(!document.body.classList.contains("tasks-hidden"));
+    else openDrawer("tasks");
+  });
+  $("btn-agent").addEventListener("click", () => openDrawer("agent"));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("viewer").open) closeDrawers(true); });
+
+  const focusTask = () => state.tasks.find((t) => t.id === state.selected)
+    || (!state.selected ? state.tasks.find((t) => t.status === "running") || state.tasks[state.tasks.length - 1] : null);
+
+  function renderHead() {
+    const t = state.selected ? focusTask() : null;
+    $("th-title").textContent = t ? t.title : "All activity";
+    const chip = $("th-chip"); chip.textContent = ""; chip.className = "";
+    const sub = $("th-sub"); sub.textContent = "";
+    if (t) {
+      chip.className = `chip ${t.status}`;
+      if (t.status === "running") chip.append(el("span", "ring")); else chip.append(icon({ approved: "checkCircle", awaiting_review: "half", changes_requested: "redo", failed: "xCircle", cancelled: "xCircle" }[t.status] || "circle"));
+      chip.append(document.createTextNode(statusText(t.status)));
+      const last = t.runs[t.runs.length - 1];
+      sub.append(el("span", null, t.id), el("span", null, plural(t.runs.length, "run")));
+      if (last) sub.append(el("span", null, last.model === "default" ? "Default model" : last.model));
+    } else {
+      const name = state.project ? state.project.replace(/[\\/]+$/, "").split(/[\\/]/).pop() : "";
+      sub.append(el("span", null, state.tasks.length ? `${plural(state.tasks.length, "task")} in ${name}` : "Nothing yet"));
+    }
+    const sp = $("stepper");
+    const unfinished = t && t.status !== "approved";
+    sp.hidden = !unfinished; sp.textContent = "";
+    if (unfinished) {
+      const s = t.status;
+      const fixes = t.runs.filter((r) => r.kind === "followup").length;
+      const stages = [
+        ["Spec", "done"],
+        [fixes ? `Build, ${plural(fixes, "fix")}` : "Build", s === "running" ? "now" : (s === "failed" || s === "cancelled") ? "bad" : "done"],
+        ["Review", s === "awaiting_review" || s === "changes_requested" ? "now" : ""],
+      ];
+      for (const [name, cls] of stages) {
+        const li = el("li", cls, name);
+        if (cls === "now") li.setAttribute("aria-current", "step");
+        if (cls === "done") li.append(el("span", "sr-only", ", done"));
+        if (cls === "bad") li.append(el("span", "sr-only", ", failed"));
+        sp.append(li);
+      }
+    }
+  }
+
+  function renderStats() {
+    const t = focusTask();
+    const evs = state.events.filter((e) => t && e.task === t.id);
+    $("run-for").textContent = t ? t.title : "No task yet";
+    $("st-status").textContent = t ? statusText(t.status) : "Idle";
+    $("st-steps").textContent = String(evs.filter((e) => e.kind === "tool" && e.state === "DONE").length);
+    $("st-tokens").textContent = tok(evs.filter((e) => e.kind === "result").reduce((a, e) => a + (e.usage?.total_tokens || 0), 0));
+    renderFiles(t, evs);
+    tickClocks();
+  }
+
+  function renderFiles(t, evs) {
+    const files = new Map();
+    for (const e of evs) {
+      if (e.kind === "tool" && e.state === "DONE") { const d = describe(e.tool, e.params); if (d.isFile && d.writes) files.set(d.target, d.icon === "write" ? "add" : "mod"); }
+      if (e.kind === "run_end" && e.changes) {
+        for (const f of e.changes.added || []) files.set(f, "add");
+        for (const f of e.changes.modified || []) if (files.get(f) !== "add") files.set(f, "mod");
+        for (const f of e.changes.deleted || []) files.set(f, "del");
+      }
+    }
+    const box = $("files");
+    keepFocus(box, () => {
+      box.textContent = "";
+      const list = [...files].filter(([f]) => !internal(f));
+      if (!list.length) { box.append(el("p", "muted", t ? "No files changed yet." : "Files Antigravity writes or edits will be listed here.")); return; }
+      for (const [f, op] of list) {
+        const b = el("button"); b.type = "button"; b.title = f; b.dataset.key = f;
+        b.append(opMark(op), el("span", "f", f));
+        if (op === "del") b.disabled = true; else b.addEventListener("click", () => openFile(f));
+        box.append(b);
+      }
+    });
+  }
+
+  function renderDocs() {
+    const t = state.selected ? focusTask() : null;
+    $("docs-sec").hidden = !t;
+    if (!t) return;
+    const box = $("docs");
+    keepFocus(box, () => {
+      box.textContent = "";
+      const add = (label, which) => { const b = el("button", "btn", label); b.type = "button"; b.dataset.key = which; b.addEventListener("click", () => openDoc(t.id, which, label)); box.append(b); };
+      add("Spec", "spec");
+      for (const r of t.runs) if (r.kind === "followup") add(`Fix ${r.n - 1}`, `followup-${r.n}`);
+      if (t.has_report) add("Report", "report");
+    });
+  }
+
+  // clocks (not in any live region)
+  function tickClocks() {
+    const t = focusTask(); const last = t && t.runs[t.runs.length - 1];
+    if (last) {
+      const end = last.finished_at ? new Date(last.finished_at) : (t.status === "running" ? new Date() : null);
+      $("st-elapsed").textContent = end ? dur((end - new Date(last.started_at)) / 1000) : (dur(last.duration_seconds) || "0s");
+    } else $("st-elapsed").textContent = "0s";
+    document.querySelectorAll("[data-since]").forEach((n) => { n.textContent = dur((Date.now() - new Date(n.dataset.since)) / 1000); });
+  }
+  setInterval(tickClocks, 1000);
+
   // ---------- agent settings ----------
+  const MODE_HELP = {
+    "": "Uses the mode Claude asks for (usually Edit).",
+    "accept-edits": "Edits files; commands follow the setting below.",
+    auto: "Antigravity decides what needs approval.",
+    plan: "Analyses and plans only. Changes nothing.",
+  };
+  const CMD_HELP = {
+    "": "Off, unless you told Claude to allow commands.",
+    true: "Antigravity can run installs, tests and builds without asking. Use only in projects you trust.",
+    false: "Antigravity can read and write files only.",
+  };
   async function loadModels() {
     try {
       const { models } = await api("/api/models");
-      state.models = models;
       const sel = $("cfg-model");
+      const fam = (m) => /orchestrator/.test(m.id) ? "Orchestrator" : /^gemini/.test(m.id) ? "Gemini" : /^claude/.test(m.id) ? "Claude" : "Other";
       const groups = new Map();
-      const fam = (m) => /^gemini-pro-orchestrator/.test(m.id) ? "Orchestrator" : /^gemini/.test(m.id) ? "Gemini" : /^claude/.test(m.id) ? "Claude" : "Other";
       for (const m of models) { const g = fam(m); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); }
       for (const [g, list] of groups) {
         const og = document.createElement("optgroup"); og.label = g;
         for (const m of list) { const o = el("option", null, m.name); o.value = m.id; og.append(o); }
         sel.append(og);
       }
-      renderConfig();
-    } catch { /* models are optional */ }
+      renderConfig(true);
+    } catch { /* optional */ }
   }
   let mode = "";
-  function renderConfig() {
+  function setMode(v, focus) {
+    mode = v;
+    document.querySelectorAll("#cfg-mode button").forEach((b) => {
+      const on = b.dataset.v === v;
+      b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    });
+    $("mode-help").textContent = MODE_HELP[v];
+  }
+  function setCmdHelp() {
+    const v = $("cfg-cmd").value;
+    $("cmd-help").textContent = CMD_HELP[v];
+    $("cmd-help").classList.toggle("warn", v === "true");
+  }
+  function renderConfig(force) {
+    if (!force && document.activeElement && document.activeElement.closest && document.activeElement.closest("#inspector .field")) return;
     const c = state.config || {};
-    if (document.activeElement && document.activeElement.closest && document.activeElement.closest(".card .field")) return;
     $("cfg-model").value = c.model || "";
-    mode = c.mode || "";
-    document.querySelectorAll("#cfg-mode button").forEach((b) => b.classList.toggle("on", b.dataset.v === mode));
+    setMode(c.mode || "");
     $("cfg-cmd").value = typeof c.allow_commands === "boolean" ? String(c.allow_commands) : "";
-    $("cmd-warn").hidden = $("cfg-cmd").value !== "true";
+    setCmdHelp();
     $("cfg-timeout").value = c.timeout_minutes || "";
   }
-  $("cfg-mode").addEventListener("click", (e) => {
-    const b = e.target.closest("button"); if (!b) return;
-    mode = b.dataset.v;
-    document.querySelectorAll("#cfg-mode button").forEach((x) => x.classList.toggle("on", x === b));
+  $("cfg-mode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.v, true); });
+  $("cfg-mode").addEventListener("keydown", (e) => {
+    const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    const all = [...document.querySelectorAll("#cfg-mode button")];
+    const i = all.findIndex((b) => b.dataset.v === mode);
+    setMode(all[(i + keys[e.key] + all.length) % all.length].dataset.v, true);
   });
-  $("cfg-cmd").addEventListener("change", () => { $("cmd-warn").hidden = $("cfg-cmd").value !== "true"; });
+  $("cfg-cmd").addEventListener("change", setCmdHelp);
   $("cfg-save").addEventListener("click", async () => {
     const body = { model: $("cfg-model").value || undefined, mode: mode || undefined };
     const cmd = $("cfg-cmd").value; if (cmd) body.allow_commands = cmd === "true";
@@ -585,7 +961,8 @@
     try {
       const { config } = await api(`/api/config?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       state.config = config;
-      $("cfg-saved").hidden = false; setTimeout(() => { $("cfg-saved").hidden = true; }, 2500);
+      $("cfg-saved").textContent = "Applied to the next run";
+      setTimeout(() => { $("cfg-saved").textContent = ""; }, 3000);
     } catch (e) { alert(e.message); }
   });
 
@@ -594,12 +971,13 @@
     try {
       const f = await api(`/api/file?${q()}&path=${encodeURIComponent(path)}`);
       $("v-path").textContent = f.path;
-      $("v-meta").textContent = f.binary ? "binary file" : `${f.text.split("\n").length} lines · ${(f.size / 1024).toFixed(1)} KB${f.truncated ? " · truncated" : ""}`;
+      $("v-meta").textContent = f.binary ? "Binary file" : `${plural(f.text.split("\n").length, "line")}, ${(f.size / 1024).toFixed(1)} KB${f.truncated ? ", truncated" : ""}`;
       const body = $("v-body"); body.textContent = "";
       if (!f.binary) {
         const lines = f.text.replace(/\n$/, "").split("\n");
         const wrap = el("div", "code");
-        wrap.append(el("div", "ln", lines.map((_, i) => i + 1).join("\n")), el("pre", null, lines.join("\n")));
+        const ln = el("div", "ln", lines.map((_, i) => i + 1).join("\n")); ln.setAttribute("aria-hidden", "true");
+        wrap.append(ln, el("pre", null, lines.join("\n")));
         body.append(wrap);
       }
       $("viewer").showModal();
@@ -608,8 +986,7 @@
   async function openDoc(task, which, label) {
     try {
       const d = await api(`/api/doc?${q()}&task=${encodeURIComponent(task)}&which=${encodeURIComponent(which)}`);
-      $("v-path").textContent = `${task} · ${label}`;
-      $("v-meta").textContent = "";
+      $("v-path").textContent = `${label}, ${task}`; $("v-meta").textContent = "";
       const body = $("v-body"); body.textContent = ""; body.append(mdNode(d.text));
       $("viewer").showModal();
     } catch (e) { alert(e.message); }
@@ -617,22 +994,22 @@
   $("v-close").addEventListener("click", () => $("viewer").close());
   $("viewer").addEventListener("click", (e) => { if (e.target === $("viewer")) $("viewer").close(); });
 
-  // ---------- feed ----------
+  // ---------- transcript ----------
   const matches = (ev) => !state.selected || ev.task === state.selected;
   const center = $("center");
-  const nearBottom = () => center.scrollHeight - center.scrollTop - center.clientHeight < 140;
-  function afterRender(stick, changed) {
-    if (!changed) return;
-    renderStats();
-    if (stick) center.scrollTop = center.scrollHeight; else $("jump").hidden = false;
+  const nearBottom = () => center.scrollHeight - center.scrollTop - center.clientHeight < 160;
+  function afterRender(stick, shown) {
+    renderStats(); renderNow(); renderTasks();
+    if (!shown) return;
     $("feed").querySelector(".empty")?.remove();
+    if (stick) center.scrollTop = center.scrollHeight; else $("jump").hidden = false;
   }
   center.addEventListener("scroll", () => { if (nearBottom()) $("jump").hidden = true; });
-  $("jump").addEventListener("click", () => { center.scrollTo({ top: center.scrollHeight, behavior: "smooth" }); $("jump").hidden = true; });
+  $("jump").addEventListener("click", () => { center.scrollTo({ top: center.scrollHeight }); $("jump").hidden = true; });
 
   function rebuildFeed() {
     const feed = $("feed"); feed.textContent = "";
-    state.runCards.clear(); state.stepRows.clear();
+    state.runs.clear(); state.rows.clear();
     const evs = state.events.filter(matches);
     if (!evs.length) renderEmpty(false);
     for (const ev of evs) renderEvent(ev);
@@ -641,169 +1018,678 @@
   }
   function renderEmpty(noProject) {
     const box = el("div", "empty");
-    const duo = el("div", "duo"); duo.append(el("div", "av claude", "C"), el("div", "av agy", "A"));
-    box.append(duo, el("div", "big", noProject ? "No bridged projects yet" : "Waiting for the first spec"),
-      el("div", null, noProject ? "Ask Claude to build something with Antigravity. The project appears here as soon as the first task is sent."
-        : "When Claude sends a task, you'll watch it here: the spec, every step Antigravity takes, the review and the fixes."));
+    box.append(el("h2", null, noProject ? "No projects yet" : "No activity yet"),
+      el("p", null, noProject
+        ? "Ask Claude to build something with Antigravity. The project shows up here as soon as Claude sends the first task."
+        : "When Claude sends a task, you'll see the spec here, then every step Antigravity takes, then Claude's review."));
     $("feed").append(box);
   }
 
-  function msg(kind, who, role, tag, ts, extraHead) {
-    const m = el("div", `msg ${kind}`);
-    m.append(el("div", `av ${kind}`, kind === "claude" ? "C" : kind === "agy" ? "A" : "U"));
-    const b = el("div", "bubble");
-    const h = el("div", "bh");
-    h.append(el("span", "who", who), el("span", "role", role));
-    if (tag) h.append(el("span", "kind", tag));
-    if (extraHead) for (const x of extraHead) h.append(x);
-    h.append(el("span", "time", clock(ts)));
-    b.append(h); m.append(b);
-    $("feed").append(m);
-    return b;
+  // One message per turn: a node on the rail, then a block that names its speaker.
+  function turn(actor) {
+    const row = el("div", `turn ${actor}`);
+    const rail = el("div", "rail"); rail.append(el("span", "node"));
+    const lane = el("div", "lane");
+    row.append(rail, lane);
+    $("feed").append(row);
+    return lane;
   }
-  function clampable(bubble, text) {
-    const body = el("div", "bb"); const node = mdNode(text);
-    body.append(node); bubble.append(body);
+  function block(actor, kind, meta, ts) {
+    const lane = turn(actor);
+    const b = el("article", "block");
+    const h = el("div", "bh");
+    const h3 = el("h3");
+    h3.append(el("span", `who ${actor}`, actor === "claude" ? "Claude" : "Antigravity"), el("span", null, kind));
+    h.append(h3);
+    if (meta) h.append(el("span", "m", meta));
+    h.append(el("span", "r", clock(ts)));
+    b.append(h); lane.append(b);
+    b.setAttribute("aria-label", `${actor === "claude" ? "Claude" : "Antigravity"}, ${kind}`);
+    return { b, h };
+  }
+  function foldable(b, text) {
+    const body = el("div", "bb"); body.append(mdNode(text)); b.append(body);
     requestAnimationFrame(() => {
-      if (node.scrollHeight > 300) {
-        body.classList.add("clamp");
-        const more = el("button", "more", "Show everything ↓");
-        more.addEventListener("click", () => { const open = body.classList.toggle("clamp"); more.textContent = open ? "Show everything ↓" : "Show less ↑"; });
-        bubble.append(more);
+      if (body.scrollHeight > 260) {
+        body.classList.add("fold");
+        const more = el("button", "more", "Show full text"); more.type = "button"; more.setAttribute("aria-expanded", "false");
+        more.addEventListener("click", () => { const f = body.classList.toggle("fold"); more.textContent = f ? "Show full text" : "Show less"; more.setAttribute("aria-expanded", String(!f)); });
+        b.append(more);
       }
     });
   }
-  const taskTag = (id) => (state.selected ? null : el("span", "chip", id ? id.split("-")[0] : ""));
+  const taskMeta = (id) => (state.selected ? null : id);
 
-  function runCard(ev) {
+  function runBlock(ev) {
     const key = `${ev.task}#${ev.run}`;
-    let card = state.runCards.get(key);
-    if (!card) {
-      const modelChip = el("span", "chip", "model: default");
-      const timer = el("span", "chip");
-      const bubble = msg("agy", "Antigravity", "Engineer", ev.run > 1 ? `Fix #${ev.run - 1}` : "Build", ev.ts, [taskTag(ev.task), modelChip, timer].filter(Boolean));
-      const steps = el("div", "steps");
-      bubble.append(steps);
-      card = { bubble, steps, modelChip, timer };
-      state.runCards.set(key, card);
+    let r = state.runs.get(key);
+    if (!r) {
+      const { b, h } = block("agy", ev.run > 1 ? `Fix ${ev.run - 1}` : "Build", taskMeta(ev.task), ev.ts);
+      const timer = h.querySelector(".r");
+      const log = el("div", "log"); b.append(log);
+      r = { b, h, log, timer, start: new Date(ev.ts), tokens: 0 };
+      state.runs.set(key, r);
     }
-    return card;
+    return r;
+  }
+
+  function note(text, who) {
+    const lane = turn("note");
+    const e = el("div", "event");
+    if (who) e.append(el("b", null, who), document.createTextNode(" "));
+    e.append(document.createTextNode(text)); lane.append(e);
   }
 
   function renderEvent(ev) {
     const a = ev.actor;
     if (a === "claude" && ev.kind === "spec") {
-      const b = msg("claude", "Claude", "Architect", "Spec", ev.ts, [taskTag(ev.task)].filter(Boolean));
-      const title = el("div", "bb"); title.style.paddingBottom = "0"; title.append(el("strong", null, ev.title || ev.task));
-      b.append(title); clampable(b, ev.text); return;
+      const { b } = block("claude", "Spec", taskMeta(ev.task), ev.ts);
+      const t = el("div", "bb"); t.append(el("p", "title", ev.title || ev.task)); b.append(t);
+      foldable(b, ev.text); return;
     }
     if (a === "claude" && ev.kind === "followup") {
-      const b = msg("claude", "Claude", "Architect", "Follow-up", ev.ts, [taskTag(ev.task)].filter(Boolean));
-      clampable(b, ev.text); return;
+      const { b } = block("claude", "Fixes requested", taskMeta(ev.task), ev.ts);
+      foldable(b, ev.text); return;
     }
     if (a === "claude" && ev.kind === "review") {
-      const b = msg("claude", "Claude", "Architect", "Review", ev.ts, [taskTag(ev.task)].filter(Boolean));
-      const body = el("div", "bb");
+      const { b } = block("claude", "Review", taskMeta(ev.task), ev.ts);
       const ok = ev.verdict === "approved";
-      body.append(el("div", `verdict ${ev.verdict}`, ok ? "✓ Approved" : "↺ Changes requested"));
-      if (ev.text) body.append(mdNode(ev.text));
-      b.append(body); return;
+      const v = el("div", `verdict ${ev.verdict}`); v.append(icon(ok ? "checkCircle" : "redo"), document.createTextNode(ok ? "Approved" : "Changes requested"));
+      b.append(v);
+      if (ev.text) { const body = el("div", "bb"); body.append(mdNode(ev.text)); b.append(body); }
+      return;
     }
-    if (ev.kind === "cancel") {
-      const s = el("div", "sys"); s.append(el("b", null, a === "user" ? "You" : "Claude"), document.createTextNode(` stopped ${ev.task}`));
-      $("feed").append(s); return;
-    }
+    if (ev.kind === "cancel") { note(`stopped ${ev.task}.`, a === "user" ? "You" : "Claude"); return; }
     if (a === "user" && ev.kind === "config") {
       const c = ev.config || {};
-      const parts = [c.model ? `model ${c.model}` : "model: Claude's choice", c.mode ? `mode ${c.mode}` : null,
+      const parts = [c.model ? `model ${c.model}` : "default model", c.mode ? `${c.mode} mode` : null,
         typeof c.allow_commands === "boolean" ? (c.allow_commands ? "commands allowed" : "commands blocked") : null,
         c.timeout_minutes ? `${c.timeout_minutes} min limit` : null].filter(Boolean);
-      const s = el("div", "sys"); s.append(el("b", null, "You"), document.createTextNode(` set the agent: ${parts.join(" · ")}`));
-      $("feed").append(s); return;
+      note(`set the agent to ${parts.join(", ")}.`, "You"); return;
     }
     if (a !== "antigravity") return;
 
-    const card = runCard(ev);
-    if (ev.kind === "run_start") {
-      card.modelChip.textContent = `model: ${ev.model || "default"}`;
-      card.timer.dataset.liveSince = ev.ts;
-      card.timer.textContent = "0s";
-      if (ev.allow_commands) card.modelChip.after(el("span", "chip", "commands on"));
-      return;
-    }
-    if (ev.kind === "init") return;
-    if (ev.kind === "tool") {
-      const key = `${ev.task}#${ev.run}#${ev.step}`;
-      let row = state.stepRows.get(key);
-      const d = describeTool(ev.tool, ev.params);
-      if (!row) {
-        row = el("div", "step");
-        row.append(el("span", "ic", d.icon));
-        const what = el("span", "what");
-        what.append(el("span", "verb", d.verb));
-        if (d.target) {
-          if (d.isFile) { const t = el("button", "target link", d.target); t.title = d.target; t.addEventListener("click", () => openFile(d.target)); what.append(t); }
-          else { const t = el("span", "target", d.target); t.title = d.target; what.append(t); }
+    const r = runBlock(ev);
+    const off = () => offset((new Date(ev.ts) - r.start) / 1000);
+    switch (ev.kind) {
+      case "run_start": {
+        r.start = new Date(ev.ts);
+        r.timer.dataset.since = ev.ts;
+        const bits = [taskMeta(ev.task), ev.model && ev.model !== "default" ? ev.model : null, ev.allow_commands ? "commands allowed" : null].filter(Boolean);
+        let m = r.h.querySelector(".m");
+        if (!m && bits.length) { m = el("span", "m"); r.h.insertBefore(m, r.timer); }
+        if (m) m.textContent = bits.join(", ");
+        return;
+      }
+      case "tool": {
+        const key = `${ev.task}#${ev.run}#${ev.step}`;
+        // ACTIVE = in progress; DONE = finished; ERROR = the step failed (it is over, not running).
+        const live = ev.state === "ACTIVE", failed = ev.state === "ERROR";
+        const d = describe(ev.tool, ev.params, live);
+        let row = state.rows.get(key);
+        if (!row) {
+          row = el("div", "row");
+          row.append(el("span", "off", off()), el("span", "ic"), el("span", "what"), el("span", "d"));
+          r.log.append(row); state.rows.set(key, row);
         }
-        row.append(what, el("span", "dur"));
-        card.steps.append(row);
-        state.stepRows.set(key, row);
+        row.classList.toggle("live", live);
+        row.classList.toggle("err", failed);
+        const ic = row.querySelector(".ic"); ic.textContent = "";
+        ic.append(live ? el("span", "ring") : icon(failed ? "xCircle" : d.icon));
+        const what = row.querySelector(".what"); what.textContent = "";
+        what.append(el("span", "verb", failed ? `Could not ${describe(ev.tool, ev.params, false).verb === "Read" ? "read" : "do"}` : d.verb));
+        if (d.target) {
+          let t;
+          if (internal(d.target)) t = el("span", "tgt mono internal", d.target.replace(/^\.bridge\/(tasks|reports)\//, "$1/"));
+          else if (d.isFile) { t = el("button", "tgt mono", d.target); t.type = "button"; t.addEventListener("click", () => openFile(d.target)); }
+          else t = el("span", `tgt${d.icon === "run" || d.icon === "folder" ? " mono" : ""}`, d.target);
+          t.title = d.target; what.append(t);
+        }
+        row.querySelector(".d").textContent = failed ? "failed" : ev.state === "DONE" ? dur(ev.duration) || "" : "";
+        // Fold a repeat of the step just above (same action, same target) into one row.
+        if (ev.state === "DONE") {
+          row.dataset.sig = `${d.icon}|${d.target}`;
+          row.dataset.secs = String(ev.duration || 0);
+          const prev = row.previousElementSibling;
+          if (prev && prev.classList.contains("row") && !prev.classList.contains("live") && prev.dataset.sig === row.dataset.sig) {
+            const n = Number(prev.dataset.n || 1) + 1;
+            const secs = Number(prev.dataset.secs || 0) + Number(ev.duration || 0);
+            prev.dataset.n = String(n); prev.dataset.secs = String(secs);
+            let count = prev.querySelector(".x");
+            if (!count) { count = el("span", "x"); prev.querySelector(".what").append(count); }
+            count.textContent = `${n} times`;
+            prev.querySelector(".d").textContent = dur(secs);
+            row.remove(); state.rows.set(key, prev);
+          }
+        }
+        return;
       }
-      const durEl = row.querySelector(".dur");
-      row.classList.toggle("active", ev.state !== "DONE");
-      durEl.textContent = "";
-      if (ev.state === "DONE") durEl.textContent = dur(ev.duration) || "✓";
-      else durEl.append(el("span", "spin"));
-      return;
-    }
-    if (ev.kind === "thinking") {
-      const row = el("div", "step");
-      row.append(el("span", "ic", "∴"), el("span", "what"), el("span", "dur", dur(ev.duration)));
-      row.querySelector(".what").append(el("span", "verb", "Thinking"));
-      card.steps.append(row); return;
-    }
-    if (ev.kind === "text") {
-      // Replies stream in small chunks: grow one block until a step interrupts it.
-      let say = card.steps.lastElementChild;
-      if (!say || !say.classList.contains("say")) { say = el("div", "say"); say.dataset.src = ""; card.steps.append(say); }
-      say.dataset.src += ev.text;
-      say.textContent = ""; say.append(mdNode(say.dataset.src));
-      return;
-    }
-    if (ev.kind === "stderr") {
-      if (/permission|denied/i.test(ev.text)) card.bubble.append(el("div", "warnrow", "Antigravity tried to run a terminal command, but commands are blocked. To allow them, choose “Allow” under Terminal commands →"));
-      return;
-    }
-    if (ev.kind === "result") {
-      if (ev.denied && ev.denied.length && !card.bubble.querySelector(".warnrow")) {
-        card.bubble.append(el("div", "warnrow", `Blocked: ${ev.denied.map((d) => d.display_name || d.action).join(", ")}. Allow terminal commands in the agent panel if you want it to run them.`));
+      case "thinking": {
+        if ((ev.duration || 0) < 8) return; // short pauses are noise
+        const row = el("div", "row think");
+        const what = el("span", "what"); what.append(el("span", "verb", "Thought"));
+        const ic = el("span", "ic"); ic.append(icon("think"));
+        row.append(el("span", "off", off()), ic, what, el("span", "d", dur(ev.duration)));
+        r.log.append(row); return;
       }
-      card.tokens = ev.usage?.total_tokens || 0;
-      return;
-    }
-    if (ev.kind === "run_end") {
-      delete card.timer.dataset.liveSince;
-      card.timer.textContent = dur(ev.duration);
-      if (ev.status !== "done" && ev.error) card.bubble.append(el("div", "errrow", ev.error));
-      const f = el("div", "bf");
-      f.append(el("span", `pill ${ev.status === "done" ? "approved" : ev.status}`, ev.status === "done" ? "finished" : ev.status));
-      if (card.tokens) f.append(el("span", null, `${fmtTok(card.tokens)} tokens`));
-      const ch = ev.changes || {};
-      const add = (list, op, sign) => (list || []).filter((x) => !/^\.bridge\//.test(x)).forEach((file) => {
-        const b = el("button", "fchip"); b.append(el("span", `op ${op}`, sign), document.createTextNode(file));
-        if (op !== "del") b.addEventListener("click", () => openFile(file));
-        f.append(b);
-      });
-      add(ch.added, "add", "+"); add(ch.modified, "mod", "~"); add(ch.deleted, "del", "−");
-      if (![...(ch.added || []), ...(ch.modified || []), ...(ch.deleted || [])].some((x) => !/^\.bridge\//.test(x))) f.append(el("span", null, "No project files changed"));
-      card.bubble.append(f);
-      return;
+      case "text": {
+        let reply = r.log.lastElementChild;
+        if (!reply || !reply.classList.contains("reply")) { reply = el("div", "reply"); reply.dataset.src = ""; r.log.append(reply); }
+        reply.dataset.src += ev.text;
+        reply.textContent = ""; reply.append(mdNode(reply.dataset.src));
+        return;
+      }
+      case "stderr":
+        if (/permission|denied/i.test(ev.text) && !r.b.querySelector(".notice.warn")) r.b.append(el("div", "notice warn", "Antigravity tried to run a terminal command, but commands are blocked. To allow them, change Terminal commands in the agent settings."));
+        return;
+      case "result":
+        r.tokens = ev.usage?.total_tokens || 0;
+        if (ev.denied && ev.denied.length && !r.b.querySelector(".notice.warn")) {
+          r.b.append(el("div", "notice warn", `Blocked: ${ev.denied.map((d) => d.display_name || d.action).join(", ")}. To let Antigravity run commands, change Terminal commands in the agent settings.`));
+        }
+        return;
+      case "run_end": {
+        delete r.timer.dataset.since;
+        r.timer.textContent = clock(ev.ts);
+        if (ev.status !== "done" && ev.error) r.b.append(el("div", "notice bad", ev.error));
+        const f = el("div", "bf");
+        const ok = ev.status === "done";
+        const res = el("span", `res ${ok ? "done" : ev.status}`);
+        res.append(icon(ok ? "check" : "xCircle"), document.createTextNode(ok ? `Finished in ${dur(ev.duration)}` : `${statusText(ev.status)} after ${dur(ev.duration)}`));
+        f.append(res);
+        if (r.tokens) f.append(el("span", null, `${tok(r.tokens)} tokens`));
+        const ch = ev.changes || {};
+        const files = [["add", ch.added], ["mod", ch.modified], ["del", ch.deleted]]
+          .flatMap(([op, list]) => (list || []).filter((x) => !internal(x)).map((x) => [op, x]));
+        if (files.length) {
+          const box = el("span", "files");
+          for (const [op, file] of files) {
+            const b = el("button", "flink"); b.type = "button"; b.title = file;
+            b.append(opMark(op), document.createTextNode(file));
+            if (op === "del") b.disabled = true; else b.addEventListener("click", () => openFile(file));
+            box.append(b);
+          }
+          f.append(box);
+        } else f.append(el("span", null, "No project files changed"));
+        r.b.append(f);
+        return;
+      }
+      default:
     }
   }
 
+  // ---------- live map ----------
+  // Claude conducts on the left. Each Antigravity agent at work is a card in the middle,
+  // named by the role Claude gave it, with its model, its current step and its clock.
+  // Files sit on the right, wired to every agent that touched them (recent wires bright).
+  // Messages travel Claude <-> agent; reads and edits travel agent <-> file.
+  // Data (vizApply) is kept apart from drawing (vizRender), and packets fly on their own
+  // layer along private copies of their path, so redraws never cut a packet short.
+  const NS = "http://www.w3.org/2000/svg";
+  const sv = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); for (const k in attrs || {}) n.setAttribute(k, attrs[k]); if (parent) parent.append(n); return n; };
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const MAX_FILES = 8, MAX_AGENTS = 6, FADE_MS = 20000, MAX_PACKETS = 12;
+  const COLORS = {};
+  const readColors = () => { const s = getComputedStyle(document.documentElement); for (const k of ["claude", "agy", "ok", "warn", "bad"]) COLORS[k] = s.getPropertyValue(`--${k}`).trim(); };
+  readColors();
+  window.addEventListener("agb-theme", () => { readColors(); vizSchedule(); });
+
+  const viz = {
+    on: false, booted: false, scope: [], agents: new Map(), files: new Map(), ticker: [], t0: null,
+    claude: { state: "", caption: "Waiting", badge: null }, replay: null, speed: 4,
+    sent: new Set(), queues: new Map(), hot: new Map(), flying: 0, L: null, g: null, frame: 0,
+  };
+  const trunc = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s || "");
+  const taskOf = (id) => state.tasks.find((t) => t.id === id);
+  const initials = (name) => (name === "Antigravity" ? "AG" : name.split(/[\s-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase()) || "AG";
+  const modelName = (m) => (!m || m === "default" ? "Antigravity default" : m);
+
+  function agentFor(task, ev) {
+    let a = viz.agents.get(task);
+    const t = taskOf(task);
+    if (!a) {
+      a = { task, name: "Antigravity", model: null, state: "idle", caption: "Waiting for a task", since: null, ended: null, badge: null };
+      viz.agents.set(task, a);
+    }
+    const name = (ev && ev.agent) || (t && t.agent);
+    if (name) a.name = name;
+    a.title = (t && t.title) || (ev && ev.title) || task;
+    a.ini = initials(a.name);
+    return a;
+  }
+  const agentsShown = () => [...viz.agents.values()].sort((x, y) => x.task.localeCompare(y.task)).slice(-MAX_AGENTS);
+
+  // ---------- geometry ----------
+  function vizLayout() {
+    const svg = $("map");
+    const w = svg.clientWidth || 800, h = svg.clientHeight || 420;
+    const agents = agentsShown();
+    const n = Math.max(1, agents.length);
+    if (w < 640) {
+      // stacked: Claude as a header row, agents as full-width cards on a spine
+      const C = { x: 38, y: 34, r: 22 };
+      const cw = w - 72, ch = 78, gap = 12;
+      const pos = new Map(agents.map((a, i) => [a.task, { x: 60, y: 80 + i * (ch + gap), w: cw, h: ch }]));
+      return { w, h, narrow: true, C, pos, cw, ch };
+    }
+    const cw = Math.min(268, Math.max(210, w * 0.27)), ch = 66;
+    const gap = Math.min((h - 40) / n, 98);
+    const mid = h / 2;
+    const top = mid - (gap * n) / 2;
+    const C = { x: Math.max(78, w * 0.11), y: mid, r: 36 };
+    const ax = C.x + Math.max(150, w * 0.17);
+    const pos = new Map(agents.map((a, i) => [a.task, { x: ax, y: top + gap * i + (gap - ch) / 2, w: cw, h: ch }]));
+    const fw = Math.min(270, Math.max(224, w * 0.26));
+    const fx = Math.max(ax + cw + 70, w - fw - 24);
+    const slot = 36;
+    return { w, h, narrow: false, C, pos, cw, ch, fx, fw, slot, mid };
+  }
+  // Claude's port for the i-th of n agents: spread over ±40° of its right side, in agent order.
+  function claudePort(L, i, n) {
+    const a = n < 2 ? 0 : (-40 + (80 * i) / (n - 1)) * (Math.PI / 180);
+    return { x: L.C.x + L.C.r * Math.cos(a), y: L.C.y + L.C.r * Math.sin(a) };
+  }
+  function channelD(L, i, n, P) {
+    if (L.narrow) { const sx = L.C.x, sy = L.C.y + L.C.r; return `M${sx},${sy} V${P.y + P.h / 2 - 8} Q${sx},${P.y + P.h / 2} ${sx + 8},${P.y + P.h / 2} H${P.x}`; }
+    const s = claudePort(L, i, n), ex = P.x, ey = P.y + P.h / 2, dx = ex - s.x;
+    return `M${s.x},${s.y} C${s.x + dx * 0.45},${s.y} ${ex - dx * 0.45},${ey} ${ex},${ey}`;
+  }
+  function filesShown() {
+    const onMap = new Set(agentsShown().map((a) => a.task));
+    return [...viz.files.values()].filter((f) => [...f.by.keys()].some((t) => onMap.has(t))).sort((x, y) => x.at - y.at).slice(-MAX_FILES);
+  }
+
+  // ---------- drawing (static layer only) ----------
+  function vizSchedule() { if (!viz.on || viz.frame) return; viz.frame = requestAnimationFrame(() => { viz.frame = 0; vizRender(); }); }
+  function vizRender() {
+    if (!viz.on) return;
+    const svg = $("map");
+    if (!viz.g) { svg.textContent = ""; viz.g = { stat: sv("g", {}, svg), pkts: sv("g", {}, svg) }; }
+    const S = viz.g.stat; S.textContent = "";
+    const L = vizLayout(); viz.L = L;
+    const agents = agentsShown();
+    const now = Date.now();
+    const edges = sv("g", {}, S), wires = sv("g", {}, S), nodes = sv("g", {}, S);
+
+    // Claude
+    const cg = sv("g", { class: `cnode ${viz.claude.state}` }, nodes);
+    sv("circle", { class: "cring", cx: L.C.x, cy: L.C.y, r: L.C.r + 7 }, cg);
+    sv("circle", { class: "cbg", cx: L.C.x, cy: L.C.y, r: L.C.r }, cg);
+    if (L.narrow) {
+      sv("text", { class: "cname", x: L.C.x, y: L.C.y + 4 }, cg).textContent = "C";
+      sv("text", { class: "chead", x: L.C.x + L.C.r + 12, y: L.C.y - 3 }, cg).textContent = "Claude, architect";
+      sv("text", { class: "ccap", x: L.C.x + L.C.r + 12, y: L.C.y + 14 }, cg).textContent = trunc(viz.claude.caption, Math.floor((L.w - 90) / 7));
+    } else {
+      sv("text", { class: "cname", x: L.C.x, y: L.C.y + 2 }, cg).textContent = "Claude";
+      sv("text", { class: "crole", x: L.C.x, y: L.C.y + 18 }, cg).textContent = "architect";
+      sv("text", { class: "ccap", x: L.C.x, y: L.C.y + L.C.r + 26 }, cg).textContent = trunc(viz.claude.caption, 30);
+    }
+    if (viz.claude.badge) badge(cg, L.C.x + L.C.r * 0.72, L.C.y - L.C.r * 0.72, viz.claude.badge);
+
+    // agents and their channels
+    agents.forEach((a, i) => {
+      const P = L.pos.get(a.task);
+      const key = `c:${a.task}`;
+      a.chanD = channelD(L, i, agents.length, P);
+      sv("path", { class: `edge${viz.hot.get(key) ? " hot" : ""}`, d: a.chanD, "data-k": key }, edges);
+      const g = sv("g", { class: `card ${a.state}`, transform: `translate(${P.x},${P.y})` }, nodes);
+      sv("title", {}, g).textContent = `${a.name}, ${a.title}`;
+      sv("rect", { class: "cardbg", width: P.w, height: P.h, rx: 8 }, g);
+      // avatar with initials; a slow arc spins around it while the agent works
+      sv("circle", { class: "av", cx: 22, cy: 22, r: 13 }, g);
+      sv("text", { class: "avt", x: 22, y: 26 }, g).textContent = a.ini;
+      if (a.state === "busy") sv("circle", { class: "spin", cx: 22, cy: 22, r: 17 }, g);
+      sv("text", { class: "nm", x: 44, y: 20 }, g).textContent = trunc(a.name, Math.floor((P.w - 110) / 7.2));
+      const el = sv("text", { class: "el", x: P.w - 12, y: 20 }, g);
+      if (a.since && !a.ended && viz.replay) el.textContent = dur((new Date(viz.replay.now || a.since) - new Date(a.since)) / 1000); // replay time, not wall time
+      else if (a.since && !a.ended) { el.dataset.since = a.since; el.textContent = dur((now - new Date(a.since)) / 1000); }
+      else if (a.since && a.ended) el.textContent = dur((new Date(a.ended) - new Date(a.since)) / 1000);
+      sv("text", { class: `cap${a.state === "busy" ? " live" : ""}`, x: 44, y: 38 }, g).textContent = trunc(a.caption, Math.floor((P.w - 56) / 6.7));
+      const meta = sv("text", { class: "mdl", x: 44, y: 55 }, g);
+      meta.append(document.createTextNode(trunc(modelName(a.model), 26)));
+      const tt = sv("tspan", { class: "tt", dx: 8 }, meta); tt.textContent = trunc(a.title, Math.max(6, Math.floor((P.w - 60) / 6.6) - Math.min(26, modelName(a.model).length)));
+      if (a.badge) badge(g, P.w - 2, 2, a.badge);
+      if (L.narrow) {
+        // inline file chips under the card on narrow screens
+        const mine = [...viz.files.values()].filter((f) => f.by.has(a.task)).sort((x, y) => y.at - x.at).slice(0, 2);
+        const line = sv("text", { class: "inl", x: 44, y: 71 }, g);
+        mine.forEach((f, k) => {
+          const b = f.by.get(a.task);
+          const name = sv("tspan", { dx: k ? 18 : 0, class: "inlf" }, line); name.textContent = f.name.split("/").pop();
+          const cnt = sv("tspan", { dx: 6 }, line); cnt.textContent = b.edits ? `${b.edits} edit${b.edits > 1 ? "s" : ""}` : `${b.reads} read${b.reads > 1 ? "s" : ""}`;
+        });
+      }
+    });
+
+    // files and their wires (one per agent and file)
+    if (!L.narrow) {
+      const files = filesShown();
+      const top = L.mid - (files.length * L.slot) / 2;
+      if (files.length) sv("text", { class: "fhead", x: L.fx, y: top - 12 }, nodes).textContent = viz.files.size > MAX_FILES ? `Files, latest ${MAX_FILES} of ${viz.files.size}` : "Files";
+      files.forEach((f, i) => {
+        const y = top + i * L.slot;
+        f.y = y + 14;
+        for (const [task, b] of f.by) {
+          const P = L.pos.get(task); if (!P) continue;
+          const key = `f:${task}:${f.name}`;
+          const sx = P.x + P.w, sy = P.y + P.h / 2, ex = L.fx, ey = y + 14;
+          const d = `M${sx},${sy} C${sx + (ex - sx) * 0.5},${sy} ${ex - (ex - sx) * 0.5},${ey} ${ex},${ey}`;
+          b.d = d;
+          sv("path", { class: `wire${viz.hot.get(key) ? " hot" : ""}`, d, "data-k": key, "stroke-opacity": now - b.at < FADE_MS ? 0.9 : 0.28 }, wires);
+        }
+        const g = sv("g", { class: `fchip${f.flash ? ` ${f.flash}` : ""}`, transform: `translate(${L.fx},${y})` }, nodes);
+        sv("rect", { width: L.fw, height: 28, rx: 6 }, g);
+        const touchers = [...f.by.keys()].map((t) => viz.agents.get(t)).filter(Boolean);
+        const badgesW = touchers.length > 1 ? touchers.length * 22 : 0;
+        sv("text", { class: "fn", x: 10, y: 18 }, g).textContent = trunc(f.name, Math.max(8, Math.floor((L.fw - 66 - badgesW) / 7.2)));
+        sv("text", { class: "fc", x: L.fw - 10 - badgesW, y: 18 }, g).textContent = f.edits ? `${f.edits} edit${f.edits > 1 ? "s" : ""}` : `${f.reads} read${f.reads > 1 ? "s" : ""}`;
+        if (touchers.length > 1) touchers.forEach((a, k) => {
+          const bx = L.fw - 8 - (touchers.length - k) * 22;
+          sv("rect", { class: "mini", x: bx, y: 6, width: 19, height: 16, rx: 4 }, g);
+          sv("text", { class: "minit", x: bx + 9.5, y: 17.5 }, g).textContent = a.ini;
+        });
+      });
+    }
+    if (!agents.length) sv("text", { class: "emptyhint", x: L.w / 2, y: L.h / 2 }, nodes).textContent = "When Claude assigns tasks, every agent at work appears here";
+  }
+  function badge(parent, x, y, kind) {
+    const g = sv("g", { class: `badge ${kind}`, transform: `translate(${x},${y})` }, parent);
+    sv("circle", { r: 8 }, g);
+    sv("path", { d: kind === "ok" ? "M-3.5,0.2 L-1,2.8 L3.6,-2.6" : "M0,-3.6 V0.8 M0,3.2 V3.4" }, g);
+  }
+
+  // ---------- packets ----------
+  // One queue per edge: at most one packet in flight, 120 ms between starts; when more
+  // than two wait, they merge into one packet labelled with the count.
+  function vizSend(key, d, color, label, reverse) {
+    if (!viz.on || !d || calm.matches || document.hidden) return;
+    let q = viz.queues.get(key);
+    if (!q) { q = { busy: false, items: [] }; viz.queues.set(key, q); }
+    q.items.push({ d, color, label, reverse, n: 1 });
+    if (q.items.length > 2) {
+      const n = q.items.reduce((s, x) => s + x.n, 0), last = q.items[q.items.length - 1];
+      q.items = [{ ...last, n, label: last.label ? `${last.label} ×${n}` : `×${n}` }];
+    }
+    if (!q.busy) vizPump(key, q);
+  }
+  function vizPump(key, q) {
+    const it = q.items.shift();
+    if (!it) { q.busy = false; return; }
+    if (viz.flying >= MAX_PACKETS && !it.label) { vizPump(key, q); return; }
+    q.busy = true; viz.flying++;
+    viz.hot.set(key, (viz.hot.get(key) || 0) + 1); vizHot(key);
+    const g = sv("g", { class: "pkt" }, viz.g.pkts);
+    const track = sv("path", { d: it.d, fill: "none", stroke: "none" }, g);
+    const len = track.getTotalLength();
+    const body = sv("g", {}, g);
+    if (it.label) {
+      const tw = it.label.length * 6.4 + 18;
+      sv("rect", { height: 20, rx: 10, stroke: it.color, width: tw, x: -tw / 2, y: -30 }, body);
+      sv("text", { fill: it.color, y: -16 }, body).textContent = it.label;
+    }
+    sv("circle", { r: it.label ? 5 : 4, fill: it.color }, body);
+    const ms = (it.label ? 900 : 450) / Math.sqrt(viz.replay ? viz.speed : 1);
+    const t0 = performance.now();
+    const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / ms);
+      const p = track.getPointAtLength((it.reverse ? 1 - ease(k) : ease(k)) * len);
+      body.setAttribute("transform", `translate(${p.x},${p.y})`);
+      if (k < 1 && g.isConnected) requestAnimationFrame(step);
+      else {
+        g.remove(); viz.flying--;
+        const c = (viz.hot.get(key) || 1) - 1; if (c) viz.hot.set(key, c); else viz.hot.delete(key); vizHot(key);
+        setTimeout(() => vizPump(key, q), 120);
+      }
+    };
+    requestAnimationFrame(step);
+  }
+  function vizHot(key) { $("map").querySelector(`[data-k="${CSS.escape(key)}"]`)?.classList.toggle("hot", Boolean(viz.hot.get(key))); }
+
+  // ---------- activity log ----------
+  const rel0 = (ts) => { const s = Math.max(0, (new Date(ts) - new Date(viz.t0 || ts)) / 1000); return `+${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`; };
+  function vizTick(ev, who, text, agent, read) {
+    if (!viz.t0) viz.t0 = ev.ts;
+    const last = viz.ticker[viz.ticker.length - 1];
+    if (read && last && last.read && last.agent === agent) { last.files.add(read); last.text = `read ${plural(last.files.size, "file")}`; last.ts = ev.ts; }
+    else viz.ticker.push({ ts: ev.ts, who, text, agent, read: Boolean(read), files: new Set(read ? [read] : []) });
+    if (viz.ticker.length > 5) viz.ticker.shift();
+  }
+  function vizRenderTicker() {
+    const box = $("ticker"); box.textContent = "";
+    for (const t of viz.ticker) {
+      const li = el("li"); li.append(el("span", "tm", rel0(t.ts)));
+      li.append(el("span", `who ${t.who}`, t.who === "claude" ? "Claude" : t.who === "agy" ? t.agent : "You"), document.createTextNode(` ${t.text}`));
+      box.append(li);
+    }
+    if (!viz.ticker.length) box.append(el("li", null, "Nothing has happened here yet."));
+  }
+
+  // ---------- applying events (data only; animation when asked) ----------
+  function shortTarget(target) {
+    if (internal(target)) return /reports\//.test(target) ? "its report" : /tasks\//.test(target) ? "the task" : "bridge files";
+    return target.split("/").pop();
+  }
+  function vizApply(ev, animate) {
+    const go = animate && viz.on;
+    if (ev.actor === "user") {
+      if (ev.kind === "config") vizTick(ev, "user", "changed the agent settings");
+      if (ev.kind === "cancel") { const a = ev.task && viz.agents.get(ev.task); vizTick(ev, "user", `stopped ${a ? a.name : ev.task}`); }
+      return;
+    }
+    if (!ev.task) return;
+    const a = agentFor(ev.task, ev);
+    if (ev.actor === "claude") {
+      if (ev.kind === "spec" || ev.kind === "followup") {
+        const spec = ev.kind === "spec";
+        viz.claude = { state: "", caption: spec ? `Assigned the ${a.name}` : `Sent fixes to the ${a.name}`, badge: null };
+        a.state = "idle"; a.caption = spec ? "Received the task" : "Received fixes"; a.badge = null;
+        vizTick(ev, "claude", spec ? `assigned the ${a.name}: ${a.title}` : `sent fixes to the ${a.name}`);
+        if (go) vizSend(`c:${a.task}`, a.chanD, COLORS.claude, spec ? "Spec" : "Fixes");
+      } else if (ev.kind === "review") {
+        const ok = ev.verdict === "approved";
+        viz.claude = { state: "", caption: ok ? `Approved the ${a.name}` : `Asked the ${a.name} for changes`, badge: ok ? "ok" : "warn" };
+        a.state = "done"; a.caption = ok ? "Approved" : "Changes requested"; a.badge = ok ? "ok" : "warn";
+        vizTick(ev, "claude", ok ? `approved the ${a.name}` : `requested changes from the ${a.name}`);
+        if (go) vizSend(`c:${a.task}`, a.chanD, ok ? COLORS.ok : COLORS.warn, ok ? "Approved" : "Changes");
+      }
+      return;
+    }
+    if (ev.actor !== "antigravity") return;
+    switch (ev.kind) {
+      case "run_start":
+        a.state = "busy"; a.caption = ev.run > 1 ? `Starting fix ${ev.run - 1}` : "Starting"; a.badge = null;
+        a.since = ev.ts; a.ended = null; a.model = ev.model || a.model;
+        if (viz.claude.state !== "think") viz.claude = { state: "", caption: "Waiting for results", badge: null };
+        vizTick(ev, "agy", `${ev.run > 1 ? `started fix ${ev.run - 1}` : "started"} on ${modelName(ev.model)}`, a.name);
+        break;
+      case "thinking":
+        if (a.state === "busy") a.caption = `Thought for ${dur(ev.duration)}`;
+        break;
+      case "tool": {
+        const live = ev.state === "ACTIVE";
+        const d = describe(ev.tool, ev.params, live);
+        const proj = d.isFile && !internal(d.target);
+        if (live) {
+          a.state = "busy"; a.caption = d.target ? `${d.verb} ${shortTarget(d.target)}` : d.verb;
+          const sk = `${ev.task}#${ev.run}#${ev.step}`;
+          if (proj && !viz.sent.has(sk)) {
+            viz.sent.add(sk);
+            const f = vizFile(d.target, ev.task, ev.ts);
+            f.flash = d.writes ? "write" : "read"; clearTimeout(f.t); f.t = setTimeout(() => { f.flash = null; vizSchedule(); }, 1400);
+            if (go) { vizRender(); vizSend(`f:${ev.task}:${f.name}`, f.by.get(ev.task).d, d.writes ? COLORS.warn : COLORS.agy, null, !d.writes); }
+          }
+        } else {
+          const failed = ev.state === "ERROR";
+          if (a.state === "busy") a.caption = failed ? `Could not ${d.icon === "read" ? "read" : "change"} ${shortTarget(d.target || "")}` : (d.target ? `${d.verb} ${shortTarget(d.target)}` : d.verb);
+          if (proj && !failed) {
+            const f = vizFile(d.target, ev.task, ev.ts);
+            const b = f.by.get(ev.task);
+            if (d.writes) { f.edits++; b.edits++; } else if (d.icon === "read") { f.reads++; b.reads++; }
+            if (d.writes) vizTick(ev, "agy", `${d.verb.toLowerCase()} ${d.target}`, a.name);
+            else if (d.icon === "read") vizTick(ev, "agy", `read ${d.target}`, a.name, d.target);
+          } else if (d.icon === "run" && !failed) vizTick(ev, "agy", `ran ${trunc(d.target, 60)}`, a.name);
+        }
+        break;
+      }
+      case "run_end": {
+        const ok = ev.status === "done";
+        const ch = ev.changes || {};
+        const n = [...(ch.added || []), ...(ch.modified || []), ...(ch.deleted || [])].filter((x) => !internal(x)).length;
+        a.state = ok ? "done" : "warn"; a.caption = ok ? `Finished, ${plural(n, "file")} changed` : statusText(ev.status);
+        a.ended = ev.ts; a.badge = ok ? null : "warn";
+        viz.claude = { state: "think", caption: `Reviewing the ${a.name}`, badge: null };
+        vizTick(ev, "agy", ok ? `finished in ${dur(ev.duration)}, ${plural(n, "file")} changed` : statusText(ev.status).toLowerCase(), a.name);
+        if (go) vizSend(`c:${a.task}`, a.chanD, COLORS.agy, "Result", true);
+        break;
+      }
+      default:
+    }
+  }
+  function vizFile(name, task, ts) {
+    let f = viz.files.get(name);
+    if (!f) { f = { name, reads: 0, edits: 0, by: new Map(), at: 0 }; viz.files.set(name, f); }
+    if (!f.by.has(task)) f.by.set(task, { reads: 0, edits: 0, at: 0 });
+    const t = new Date(ts).getTime() || Date.now();
+    f.at = t; f.by.get(task).at = t;
+    return f;
+  }
+
+  // ---------- which agents the map follows ----------
+  // Running = the task's latest run started and hasn't ended, read from the events
+  // themselves (the task list arrives separately and can lag behind).
+  function activeFromEvents() {
+    const open = new Map();
+    for (const e of state.events) {
+      if (e.actor !== "antigravity" || !e.task) continue;
+      if (e.kind === "run_start") open.set(e.task, true);
+      else if (e.kind === "run_end") open.set(e.task, false);
+    }
+    return [...open].filter(([, on]) => on).map(([t]) => t);
+  }
+  // Selected task; else every task in flight (assigned, running or in review) until approved;
+  // else the latest task.
+  function vizScope(extra) {
+    if (state.selected) return [state.selected];
+    const ids = new Set(activeFromEvents());
+    for (const t of state.tasks) if (["running", "awaiting_review", "changes_requested", "created"].includes(t.status)) ids.add(t.id);
+    if (extra) ids.add(extra);
+    if (!ids.size) { const last = [...state.events].reverse().find((e) => e.task)?.task; if (last) ids.add(last); }
+    return [...ids].sort().slice(-MAX_AGENTS);
+  }
+  function vizReset() {
+    viz.agents.clear(); viz.files.clear(); viz.ticker = []; viz.t0 = null; viz.sent.clear();
+    viz.claude = { state: "", caption: "Waiting", badge: null };
+  }
+  // Quietly rebuild the map from history (no animation), optionally up to a given event.
+  function vizRebuild(extra, until) {
+    if (viz.replay) return;
+    vizReset();
+    viz.scope = vizScope(extra);
+    const want = new Set(viz.scope);
+    for (const id of viz.scope) agentFor(id);
+    for (const ev of state.events) {
+      if (ev === until) break;
+      if (want.has(ev.task) || (ev.actor === "user" && !ev.task)) vizApply(ev, false);
+    }
+    for (const a of viz.agents.values()) if (a.state === "busy" && !activeFromEvents().includes(a.task)) a.state = "done";
+    vizHeader();
+    if (viz.on) { vizRender(); vizRenderTicker(); }
+  }
+  function vizHeader() {
+    const ids = viz.replay ? [viz.replay.task] : viz.scope;
+    const agents = ids.map((id) => viz.agents.get(id)).filter(Boolean);
+    const working = agents.filter((a) => a.state === "busy").length;
+    const mode = $("map-mode");
+    if (viz.replay) { mode.textContent = `Replaying at ${viz.speed}×`; mode.className = "mapmode replaying"; }
+    else if (working) { mode.textContent = "Live"; mode.className = "mapmode live"; }
+    else { const t = taskOf(ids[0]); mode.textContent = agents.length > 1 ? "Idle" : t ? statusText(t.status) : "Idle"; mode.className = "mapmode"; }
+    $("map-sum").textContent = agents.length > 1 ? `${plural(agents.length, "agent")}, ${working} working` : agents[0] ? `${agents[0].name}, ${agents[0].title}` : "";
+    const t = ids.length === 1 && taskOf(ids[0]);
+    const replayable = Boolean(t && t.status !== "running");
+    $("map-replay").textContent = viz.replay ? "Stop replay" : "Replay task";
+    $("map-replay").disabled = !viz.replay && !replayable;
+    $("map-replay").title = replayable || viz.replay ? "" : "Select one finished task to replay it";
+    $("map-prog").hidden = !viz.replay;
+  }
+
+  // Live events from the stream.
+  function vizLive(ev) {
+    if (viz.replay) return;
+    if (ev.task && !viz.scope.includes(ev.task)) {
+      const starting = ev.actor === "claude" && (ev.kind === "spec" || ev.kind === "followup");
+      if (!starting && !vizScope().includes(ev.task)) return;
+      vizRebuild(ev.task, ev); // a new agent joins: rebuild up to this event, then animate it
+    }
+    vizApply(ev, true);
+    vizHeader();
+    if (viz.on) { vizSchedule(); vizRenderTicker(); }
+  }
+
+  // ---------- replay ----------
+  async function vizReplay() {
+    if (viz.replay) { vizStopReplay(); vizRebuild(); return; }
+    const task = viz.scope.length === 1 ? viz.scope[0] : null; if (!task) return;
+    const evs = state.events.filter((e) => e.task === task);
+    if (!evs.length) return;
+    const token = { stop: false, task };
+    vizReset(); viz.replay = token; agentFor(task); vizHeader(); vizRender(); vizRenderTicker();
+    const start = new Date(evs[0].ts), total = Math.max(1, (new Date(evs[evs.length - 1].ts) - start) / 1000);
+    const prog = (ts) => { const s = (new Date(ts) - start) / 1000; $("map-clock").textContent = `${offset(s)} / ${offset(total)}`; $("map-bar").style.width = `${Math.min(100, (s / total) * 100)}%`; };
+    prog(evs[0].ts);
+    let prev = null;
+    for (const ev of evs) {
+      if (token.stop) break;
+      const gap = prev ? Math.max(0, new Date(ev.ts) - new Date(prev.ts)) : 0;
+      const wait = Math.min(gap / viz.speed, ev.kind === "tool" && ev.state !== "ACTIVE" ? 260 : 1600) / (viz.speed >= 16 ? 2 : 1);
+      if (wait > 30) await new Promise((r) => setTimeout(r, wait));
+      if (token.stop) break;
+      token.now = ev.ts;
+      vizApply(ev, true); vizSchedule(); vizRenderTicker(); prog(ev.ts);
+      prev = ev;
+    }
+    if (token.stop) return; // whoever stopped it has already redrawn the map
+    await new Promise((r) => setTimeout(r, 900));
+    if (viz.replay === token) { viz.replay = null; vizRebuild(); }
+  }
+  // Stop now (not at the next step): release the map at once; the loop sees the flag and exits.
+  function vizStopReplay() {
+    if (!viz.replay) return;
+    viz.replay.stop = true; viz.replay = null;
+    vizHeader();
+  }
+
+  function vizShow(on) {
+    viz.on = on;
+    $("tab-transcript").setAttribute("aria-selected", String(!on)); $("tab-map").setAttribute("aria-selected", String(on));
+    $("tab-transcript").tabIndex = on ? -1 : 0; $("tab-map").tabIndex = on ? 0 : -1;
+    $("feed").hidden = on; $("mapview").hidden = !on; $("jump").hidden = true;
+    $("center").classList.toggle("maponly", on);
+    const u = new URLSearchParams(location.search); if (on) u.set("view", "map"); else u.delete("view"); history.replaceState(null, "", `/?${u}`);
+    if (on) requestAnimationFrame(() => { viz.g = null; vizRebuild(); });
+  }
+  $("tab-transcript").addEventListener("click", () => vizShow(false));
+  $("tab-map").addEventListener("click", () => vizShow(true));
+  document.querySelector(".tabs").addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const next = !viz.on; vizShow(next); (next ? $("tab-map") : $("tab-transcript")).focus();
+  });
+  $("map-replay").addEventListener("click", vizReplay);
+  document.querySelector(".speed").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    viz.speed = Number(b.dataset.s);
+    document.querySelectorAll(".speed button").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+    vizHeader();
+  });
+  new ResizeObserver(() => vizSchedule()).observe($("stage"));
+  setInterval(() => { if (viz.on && !document.hidden) vizSchedule(); }, 5000); // fade old wires
+
   // ---------- boot ----------
+  const syncHeader = () => document.documentElement.style.setProperty("--header-h", `${$("top").offsetHeight}px`);
+  window.addEventListener("resize", syncHeader); syncHeader();
   loadModels();
-  loadProjects().catch((e) => { $("conn").textContent = e.message; });
+  if (params.get("view") === "map") vizShow(true);
+  loadProjects().catch((e) => { setNow(e.message, { idle: true }); });
 })();
 </script>
 </body>
