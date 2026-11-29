@@ -7,6 +7,12 @@ description: Work as the architect while Antigravity writes the code. Use when t
 
 You plan, specify and review. Antigravity (driven headlessly through the `antigravity_*` MCP tools) writes the code. Don't write the implementation yourself unless the user asks, or the fix is a trivial one-liner and sending it would cost more than doing it.
 
+## Live Console
+
+The user can watch you and Antigravity work together in real time, and steer the agent, at the local Live Console. Before the first dispatch of a session, call `antigravity_console` with the `project_dir` and open the URL it returns for the user (in a browser pane if you have one; otherwise give them the link). Dispatch and follow-up results also print it.
+
+The settings the user picks there (Antigravity's model, mode, terminal commands, time limit) override your `model`, `mode`, `skip_permissions` and `timeout_minutes` arguments. When a result says "User settings from the console", respect them and don't try to work around them. If a result lists blocked commands, tell the user they can allow commands in the console instead of turning on `skip_permissions` yourself.
+
 ## Workflow
 
 1. **Understand.** Read the relevant code and ask the user only about decisions that are really theirs to make.

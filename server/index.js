@@ -17,6 +17,43 @@ if (process.argv[2] === '--worker') {
 const DEFAULT_WAIT = 300;
 const MAX_WAIT = 1800;
 
+// ---------- live console (auto-started so the user can watch every run) ----------
+
+const http = require('http');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const CONSOLE_PORT = Number(process.env.AGB_CONSOLE_PORT) || 4590;
+const consoleUrl = (projectDir) => `http://localhost:${CONSOLE_PORT}/${projectDir ? `?project=${encodeURIComponent(projectDir)}` : ''}`;
+
+function pingConsole() {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port: CONSOLE_PORT, path: '/api/ping', headers: { host: `127.0.0.1:${CONSOLE_PORT}` }, timeout: 800 }, (res) => {
+      let body = ''; res.on('data', (d) => { body += d; });
+      res.on('end', () => { try { resolve(JSON.parse(body).app === 'antigravity-bridged-console'); } catch { resolve(false); } });
+    });
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => resolve(false));
+  });
+}
+
+async function ensureConsole() {
+  if (process.env.AGB_NO_CONSOLE) return false;
+  if (await pingConsole()) return true;
+  const child = spawn(process.execPath, [path.join(__dirname, 'console.js')], { detached: true, windowsHide: true, stdio: 'ignore' });
+  child.unref();
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    if (await pingConsole()) return true;
+  }
+  return false;
+}
+
+async function withConsoleLine(text, projectDir) {
+  const up = await ensureConsole();
+  return up ? `${text}\n\nLive console (the user can watch and steer this run): ${consoleUrl(projectDir)}` : text;
+}
+
 const projectProp = {
   type: 'string',
   description: 'Absolute path of the project folder Antigravity works in. Defaults to the current working directory.',
@@ -101,7 +138,24 @@ const TOOLS = [
     description: 'List the models available in the Antigravity CLI.',
     inputSchema: { type: 'object', properties: {} },
   },
+  {
+    name: 'antigravity_console',
+    description: 'Start (if needed) the local Live Console and return its URL. The console shows Claude and Antigravity working in real time: specs, every Antigravity step, reviews and follow-ups. In it the user picks Antigravity\'s model, mode and command permission; those choices override what Claude passes. Open the URL for the user (e.g. in a browser pane).',
+    inputSchema: { type: 'object', properties: { project_dir: projectProp } },
+  },
 ];
+
+function settingsLine(projectDir) {
+  const cfg = bridge.readConfig(projectDir);
+  const keys = Object.keys(cfg).filter((k) => k !== 'updated_at');
+  if (!keys.length) return null;
+  return `User settings from the console (override your arguments): ${keys.map((k) => `${k}=${cfg[k]}`).join(', ')}`;
+}
+
+function withSettings(text, projectDir) {
+  const line = settingsLine(projectDir);
+  return line ? `${text}\n\n${line}` : text;
+}
 
 function clampWait(v) {
   const n = v === undefined ? DEFAULT_WAIT : Number(v);
@@ -125,6 +179,11 @@ function formatTask(view) {
       for (const f of deleted) lines.push(`  - ${f}`);
     }
   }
+  const lastRun = view.runs[view.runs.length - 1];
+  if (lastRun) lines.push(`Agent: model ${lastRun.model}, mode ${lastRun.mode}`);
+  if (lr?.denied_actions?.length) {
+    lines.push(`Blocked actions: ${lr.denied_actions.map((d) => d.display_name || d.action).join(', ')} (commands are not allowed; the user can allow them in the console)`);
+  }
   lines.push('', `Spec: ${view.files.spec}`, `Report: ${view.files.report || '(not written yet)'}`);
   if (view.report) lines.push('', '----- REPORT -----', view.report.trim());
   if (view.status === 'awaiting_review') {
@@ -137,13 +196,22 @@ async function callTool(name, args = {}) {
   switch (name) {
     case 'antigravity_dispatch': {
       const { projectDir, taskId } = bridge.dispatch(args);
+      ensureConsole();
       await bridge.waitFor(projectDir, taskId, clampWait(args.wait_seconds));
-      return formatTask(bridge.taskView(projectDir, taskId));
+      return withConsoleLine(withSettings(formatTask(bridge.taskView(projectDir, taskId)), projectDir), projectDir);
     }
     case 'antigravity_followup': {
       const { projectDir, taskId } = bridge.followup(args);
+      ensureConsole();
       await bridge.waitFor(projectDir, taskId, clampWait(args.wait_seconds));
-      return formatTask(bridge.taskView(projectDir, taskId));
+      return withConsoleLine(withSettings(formatTask(bridge.taskView(projectDir, taskId)), projectDir), projectDir);
+    }
+    case 'antigravity_console': {
+      const projectDir = args.project_dir ? bridge.resolveProject(args.project_dir) : null;
+      if (projectDir) bridge.registerProject(projectDir);
+      const up = await ensureConsole();
+      if (!up) return `Error: the console could not start on port ${CONSOLE_PORT}. Run \`node "${path.join(__dirname, 'console.js')}"\` to see why.`;
+      return `Live console: ${consoleUrl(projectDir)}`;
     }
     case 'antigravity_wait': {
       const projectDir = bridge.resolveProject(args.project_dir);

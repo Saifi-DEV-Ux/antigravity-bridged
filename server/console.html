@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antigravity Bridged · Live</title>
+<style>
+  :root {
+    --bg: #090b10;
+    --panel: #10131a;
+    --panel-2: #151922;
+    --line: #1f2531;
+    --line-2: #2a3140;
+    --text: #e6e9ef;
+    --muted: #8b93a3;
+    --faint: #5c6474;
+    --claude: #e8845c;
+    --claude-soft: rgba(232, 132, 92, 0.12);
+    --agy: #5aa8ff;
+    --agy-soft: rgba(90, 168, 255, 0.12);
+    --user: #b28cff;
+    --user-soft: rgba(178, 140, 255, 0.12);
+    --ok: #3ecf8e;
+    --ok-soft: rgba(62, 207, 142, 0.12);
+    --warn: #f2b84b;
+    --warn-soft: rgba(242, 184, 75, 0.12);
+    --bad: #f0616d;
+    --bad-soft: rgba(240, 97, 109, 0.12);
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
+    display: grid; grid-template-rows: 56px 1fr; overflow: hidden;
+  }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--agy); outline-offset: 2px; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 10px; border: 3px solid var(--bg); }
+
+  /* ---------- top bar ---------- */
+  header.top {
+    display: flex; align-items: center; gap: 16px; padding: 0 18px;
+    border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #0d1016, #0a0c11);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; }
+  .mark { position: relative; width: 34px; height: 16px; }
+  .mark i { position: absolute; top: 3px; width: 10px; height: 10px; border-radius: 50%; }
+  .mark i:first-child { left: 0; background: var(--claude); box-shadow: 0 0 10px var(--claude); }
+  .mark i:last-child { right: 0; background: var(--agy); box-shadow: 0 0 10px var(--agy); }
+  .mark b { position: absolute; top: 7px; left: 10px; right: 10px; height: 2px; background: linear-gradient(90deg, var(--claude), var(--agy)); opacity: .35; }
+  body.busy .mark b { opacity: 1; background-size: 200% 100%; animation: flow 1.2s linear infinite;
+    background-image: linear-gradient(90deg, var(--claude), var(--agy), var(--claude)); }
+  @keyframes flow { to { background-position: -200% 0; } }
+  .live { font: 600 10px/1 var(--mono); letter-spacing: .12em; padding: 4px 6px; border-radius: 4px; color: var(--faint); border: 1px solid var(--line-2); }
+  body.connected .live { color: var(--ok); border-color: rgba(62,207,142,.4); }
+  body.busy .live { color: #fff; background: var(--bad); border-color: var(--bad); animation: blink 1.6s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: .55; } }
+  .spacer { flex: 1; }
+  .proj { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+  .proj select { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 10px; max-width: 360px; }
+  .conn { font-size: 12px; color: var(--faint); display: flex; align-items: center; gap: 6px; }
+  .conn::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+  body.connected .conn::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+  /* ---------- layout ---------- */
+  main.grid { display: grid; grid-template-columns: 270px minmax(0, 1fr) 340px; min-height: 0; }
+  aside, section.center { min-height: 0; overflow: auto; }
+  aside.left { border-right: 1px solid var(--line); background: var(--panel); padding: 14px 10px; }
+  aside.right { border-left: 1px solid var(--line); background: var(--panel); padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+  .label { font: 600 11px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 4px 8px 10px; }
+
+  /* tasks */
+  .task { width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 9px; padding: 9px 10px; display: grid; gap: 4px; margin-bottom: 2px; }
+  .task:hover { background: var(--panel-2); }
+  .task.active { background: var(--panel-2); border-color: var(--line-2); }
+  .task .t1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .task .num { font: 600 11px/1 var(--mono); color: var(--faint); }
+  .task .ttl { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .task .t2 { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); }
+  .pill { font: 600 10.5px/1 var(--sans); padding: 4px 7px; border-radius: 999px; text-transform: capitalize; white-space: nowrap; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line-2); }
+  .pill.running { color: var(--agy); background: var(--agy-soft); border-color: rgba(90,168,255,.35); }
+  .pill.awaiting_review { color: var(--warn); background: var(--warn-soft); border-color: rgba(242,184,75,.35); }
+  .pill.approved { color: var(--ok); background: var(--ok-soft); border-color: rgba(62,207,142,.35); }
+  .pill.changes_requested { color: var(--claude); background: var(--claude-soft); border-color: rgba(232,132,92,.35); }
+  .pill.failed, .pill.cancelled { color: var(--bad); background: var(--bad-soft); border-color: rgba(240,97,109,.35); }
+  .pill.running::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; animation: blink 1s infinite; }
+
+  /* center */
+  section.center { display: flex; flex-direction: column; position: relative; }
+  .taskhead { position: sticky; top: 0; z-index: 3; background: rgba(9,11,16,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 14px 24px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .taskhead h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  .taskhead .sub { font: 12px var(--mono); color: var(--faint); }
+  .pipeline { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .stage { font-size: 12px; color: var(--faint); display: flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line); }
+  .stage i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
+  .stage.done { color: var(--muted); } .stage.done i { background: var(--ok); }
+  .stage.now { color: var(--text); border-color: var(--line-2); background: var(--panel-2); }
+  .stage.now i { background: var(--agy); box-shadow: 0 0 8px var(--agy); animation: blink 1s infinite; }
+  .stage.bad i { background: var(--bad); }
+  .arrow { color: var(--line-2); font-size: 11px; }
+  .feed { padding: 22px 24px 120px; display: flex; flex-direction: column; gap: 14px; max-width: 980px; width: 100%; margin: 0 auto; }
+  .empty { margin: 12vh auto 0; text-align: center; color: var(--muted); max-width: 420px; }
+  .empty .big { font-size: 18px; color: var(--text); font-weight: 600; margin-bottom: 6px; }
+  .empty .duo { display: flex; justify-content: center; gap: 10px; margin-bottom: 18px; }
+
+  /* messages */
+  .msg { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; animation: rise .25s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .av { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font: 700 13px var(--sans); }
+  .av.claude { background: var(--claude-soft); color: var(--claude); border: 1px solid rgba(232,132,92,.35); }
+  .av.agy { background: var(--agy-soft); color: var(--agy); border: 1px solid rgba(90,168,255,.35); }
+  .av.user { background: var(--user-soft); color: var(--user); border: 1px solid rgba(178,140,255,.35); }
+  .bubble { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .msg.claude .bubble { border-left: 2px solid var(--claude); }
+  .msg.agy .bubble { border-left: 2px solid var(--agy); }
+  .bh { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
+  .bh .who { font-weight: 650; }
+  .bh .role { color: var(--faint); }
+  .bh .kind { font: 600 11px/1 var(--mono); padding: 4px 6px; border-radius: 5px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line-2); }
+  .bh .time { margin-left: auto; color: var(--faint); font: 12px var(--mono); }
+  .chip { font: 12px var(--mono); color: var(--muted); padding: 2px 7px; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--line-2); }
+  .bb { padding: 12px 14px; }
+  .md { overflow-wrap: anywhere; }
+  .md h1, .md h2, .md h3 { font-size: 14px; margin: 14px 0 6px; font-weight: 650; }
+  .md h1:first-child, .md h2:first-child, .md h3:first-child { margin-top: 0; }
+  .md p { margin: 6px 0; }
+  .md ul { margin: 6px 0; padding-left: 20px; }
+  .md li { margin: 2px 0; }
+  .md code { font: 12.5px var(--mono); background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+  .md pre { background: #0b0e14; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow: auto; font: 12.5px/1.5 var(--mono); }
+  .md pre code { background: none; border: 0; padding: 0; }
+  .md .lnk { color: var(--agy); }
+  .clamp { max-height: 260px; overflow: hidden; position: relative; }
+  .clamp::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px; background: linear-gradient(transparent, var(--panel)); }
+  .more { background: none; border: 0; color: var(--agy); padding: 0 14px 12px; font-size: 13px; }
+  .verdict { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+  .verdict.approved { color: var(--ok); } .verdict.changes_requested { color: var(--warn); }
+
+  /* antigravity steps */
+  .steps { padding: 6px 0; }
+  .step { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 14px; font-size: 13px; }
+  .step + .step { border-top: 1px dashed rgba(42,49,64,.55); }
+  .step .ic { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font: 600 11px var(--mono); background: var(--panel-2); color: var(--muted); border: 1px solid var(--line-2); }
+  .step.active .ic { color: var(--agy); border-color: rgba(90,168,255,.45); }
+  .step .what { min-width: 0; display: flex; gap: 8px; align-items: baseline; }
+  .step .verb { color: var(--muted); white-space: nowrap; }
+  .step .target { font: 12.5px var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step .target.link { background: none; border: 0; padding: 0; text-align: left; color: var(--agy); }
+  .step .target.link:hover { text-decoration: underline; }
+  .step .dur { font: 12px var(--mono); color: var(--faint); white-space: nowrap; }
+  .spin { width: 12px; height: 12px; border: 2px solid var(--agy-soft); border-top-color: var(--agy); border-radius: 50%; animation: rot .7s linear infinite; display: inline-block; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+  .say { padding: 10px 14px 10px 46px; border-top: 1px dashed rgba(42,49,64,.55); }
+  .step + .say, .say + .step { border-top: 1px dashed rgba(42,49,64,.55); }
+  .warnrow { margin: 8px 14px; padding: 9px 12px; border-radius: 8px; background: var(--warn-soft); border: 1px solid rgba(242,184,75,.3); color: #f6d38d; font-size: 13px; }
+  .errrow { margin: 8px 14px; padding: 9px 12px; border-radius: 8px; background: var(--bad-soft); border: 1px solid rgba(240,97,109,.3); color: #f7a1a8; font: 12px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bf { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel-2); font-size: 12.5px; color: var(--muted); }
+  .fchip { font: 12px var(--mono); border: 1px solid var(--line-2); background: var(--panel); border-radius: 6px; padding: 3px 8px; color: var(--text); }
+  .fchip:hover { border-color: var(--agy); }
+  .fchip .op { margin-right: 5px; }
+  .op.add { color: var(--ok); } .op.mod { color: var(--warn); } .op.del { color: var(--bad); }
+  .sys { align-self: center; font-size: 12.5px; color: var(--faint); display: flex; align-items: center; gap: 8px; padding: 4px 12px; border: 1px dashed var(--line-2); border-radius: 999px; }
+  .sys b { color: var(--user); font-weight: 600; }
+  .jump { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--agy); color: #06101f; border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 650; box-shadow: 0 8px 24px rgba(0,0,0,.4); z-index: 5; }
+
+  /* right panel */
+  .card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .card h2 { font-size: 13px; margin: 0 0 12px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  .card h2 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--agy); box-shadow: 0 0 8px var(--agy); }
+  .field { display: grid; gap: 6px; margin-bottom: 12px; }
+  .field > span { font-size: 12px; color: var(--muted); }
+  .field select, .field input[type=number] { width: 100%; background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 10px; }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 3px; gap: 3px; }
+  .seg button { background: none; border: 0; border-radius: 6px; padding: 6px 4px; font-size: 12px; color: var(--muted); }
+  .seg button.on { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .hint { font-size: 11.5px; color: var(--faint); line-height: 1.45; }
+  .hint.warn { color: var(--warn); }
+  .btn { border: 1px solid var(--line-2); background: var(--panel); border-radius: 8px; padding: 8px 12px; font-weight: 600; font-size: 13px; }
+  .btn.primary { background: var(--agy); color: #06101f; border-color: var(--agy); }
+  .btn.danger { color: var(--bad); border-color: rgba(240,97,109,.45); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .saved { font-size: 12px; color: var(--ok); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; }
+  .stat .k { font-size: 11px; color: var(--faint); }
+  .stat .v { font: 600 16px/1.3 var(--mono); }
+  .files { display: grid; gap: 4px; }
+  .files button { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .files button:hover { border-color: var(--agy); }
+  .docs { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* viewer */
+  dialog { width: min(1000px, 92vw); max-height: 86vh; padding: 0; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  dialog::backdrop { background: rgba(3,5,8,.7); backdrop-filter: blur(3px); }
+  .vh { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .vh .p { font: 600 13px var(--mono); overflow-wrap: anywhere; }
+  .vh .m { color: var(--faint); font-size: 12px; margin-left: auto; white-space: nowrap; }
+  .vb { overflow: auto; max-height: calc(86vh - 52px); }
+  .code { display: grid; grid-template-columns: auto 1fr; font: 12.5px/1.6 var(--mono); }
+  .code .ln { color: var(--faint); text-align: right; padding: 10px 12px; user-select: none; border-right: 1px solid var(--line); white-space: pre; background: #0c0f15; }
+  .code pre { margin: 0; padding: 10px 14px; white-space: pre; overflow: visible; }
+  .vb .md { padding: 16px 20px; }
+
+  @media (max-width: 1180px) { main.grid { grid-template-columns: 230px minmax(0, 1fr); } aside.right { display: none; } }
+  @media (max-width: 760px) {
+    main.grid { grid-template-columns: 1fr; } aside.left { display: none; } .pipeline { display: none; }
+    header.top { gap: 10px; padding: 0 12px; }
+    .proj { font-size: 0; min-width: 0; flex: 1; } .proj select { font-size: 13px; width: 100%; max-width: none; }
+    .conn { display: none; } .spacer { display: none; }
+    .feed { padding: 16px 12px 100px; } .msg { grid-template-columns: 28px minmax(0, 1fr); gap: 8px; } .av { width: 28px; height: 28px; }
+  }
+  @media (max-width: 420px) { .brand { font-size: 0; gap: 0; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark"><i></i><b></b><i></i></span>Antigravity Bridged</div>
+  <span class="live">LIVE</span>
+  <div class="spacer"></div>
+  <label class="proj">Project <select id="project"></select></label>
+  <span class="conn" id="conn">Connecting…</span>
+</header>
+
+<main class="grid">
+  <aside class="left">
+    <div class="label">Tasks</div>
+    <button class="task active" data-task="" id="all-btn">
+      <span class="t1"><span class="ttl">All activity</span></span>
+      <span class="t2" id="all-sub">Everything, live</span>
+    </button>
+    <div id="tasks"></div>
+  </aside>
+
+  <section class="center" id="center">
+    <div class="taskhead">
+      <div>
+        <h1 id="th-title">All activity</h1>
+        <div class="sub" id="th-sub">Claude ↔ Antigravity</div>
+      </div>
+      <div class="pipeline" id="pipeline" hidden></div>
+    </div>
+    <div class="feed" id="feed"></div>
+    <button class="jump" id="jump" hidden>New activity ↓</button>
+  </section>
+
+  <aside class="right">
+    <div class="card">
+      <h2><span class="dot"></span>Antigravity agent</h2>
+      <label class="field"><span>Model</span>
+        <select id="cfg-model"><option value="">Let Claude choose (Antigravity default)</option></select>
+      </label>
+      <div class="field"><span>Mode</span>
+        <div class="seg" id="cfg-mode">
+          <button data-v="">Claude</button><button data-v="accept-edits">Edit</button><button data-v="auto">Auto</button><button data-v="plan">Plan</button>
+        </div>
+      </div>
+      <label class="field"><span>Terminal commands</span>
+        <select id="cfg-cmd">
+          <option value="">Let Claude decide (off unless you allowed it)</option>
+          <option value="true">Allow: installs, tests, builds</option>
+          <option value="false">Block: files only</option>
+        </select>
+      </label>
+      <p class="hint warn" id="cmd-warn" hidden>Antigravity will run any command without asking. Allow this only for projects you trust.</p>
+      <label class="field"><span>Time limit per run (minutes)</span>
+        <input type="number" id="cfg-timeout" min="1" max="240" placeholder="30">
+      </label>
+      <div class="row"><button class="btn primary" id="cfg-save">Apply</button><span class="saved" id="cfg-saved" hidden>Saved · used from the next run</span></div>
+      <p class="hint" style="margin:10px 0 0">Your choices override Claude's. Claude is told which settings you set.</p>
+    </div>
+
+    <div class="card">
+      <h2>Live run</h2>
+      <div class="stats">
+        <div class="stat"><div class="k">Status</div><div class="v" id="st-status">—</div></div>
+        <div class="stat"><div class="k">Elapsed</div><div class="v" id="st-elapsed">—</div></div>
+        <div class="stat"><div class="k">Actions</div><div class="v" id="st-steps">0</div></div>
+        <div class="stat"><div class="k">Tokens</div><div class="v" id="st-tokens">0</div></div>
+      </div>
+      <button class="btn danger" id="stop" disabled style="width:100%">Stop Antigravity</button>
+    </div>
+
+    <div class="card">
+      <h2>Files touched</h2>
+      <div class="files" id="files"><span class="hint">Files Antigravity writes or edits show up here.</span></div>
+    </div>
+
+    <div class="card" id="docs-card" hidden>
+      <h2>Documents</h2>
+      <div class="docs" id="docs"></div>
+    </div>
+  </aside>
+</main>
+
+<dialog id="viewer">
+  <div class="vh"><span class="p" id="v-path"></span><span class="m" id="v-meta"></span><button class="btn" id="v-close">Close</button></div>
+  <div class="vb" id="v-body"></div>
+</dialog>
+
+<script>
+"use strict";
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+
+  const state = {
+    project: null, projects: [], tasks: [], config: {}, models: [],
+    events: [], selected: "", es: null, runCards: new Map(), stepRows: new Map(),
+  };
+
+  // ---------- tiny markdown (escaped first, so task text can never inject HTML) ----------
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function inline(s) {
+    return s.replace(/\[([^\]]+)\]\([^)\s]+\)/g, '<span class="lnk">$1</span>')
+      .replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  }
+  function md(src) {
+    const lines = esc(src || "").split(/\r?\n/);
+    let html = "", inCode = false, code = [], inList = false, para = [];
+    const flushPara = () => { if (para.length) { html += `<p>${inline(para.join(" "))}</p>`; para = []; } };
+    const flushList = () => { if (inList) { html += "</ul>"; inList = false; } };
+    for (const line of lines) {
+      if (/^```/.test(line)) {
+        if (inCode) { html += `<pre><code>${code.join("\n")}</code></pre>`; code = []; inCode = false; }
+        else { flushPara(); flushList(); inCode = true; }
+        continue;
+      }
+      if (inCode) { code.push(line); continue; }
+      const h = line.match(/^(#{1,3})\s+(.*)$/);
+      const li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
+      if (h) { flushPara(); flushList(); html += `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`; }
+      else if (li) {
+        flushPara();
+        if (!inList) { html += "<ul>"; inList = true; }
+        html += `<li>${inline(li[1].replace(/^\[( |x)\]\s*/i, (m, x) => (x.trim() ? "☑ " : "☐ ")))}</li>`;
+      } else if (!line.trim()) { flushPara(); flushList(); }
+      else { flushList(); para.push(line.trim()); }
+    }
+    if (inCode) html += `<pre><code>${code.join("\n")}</code></pre>`;
+    flushPara(); flushList();
+    return html;
+  }
+  function mdNode(src, cls) { const d = el("div", `md ${cls || ""}`); d.innerHTML = md(src); return d; }
+
+  // ---------- formatting ----------
+  const clock = (ts) => { try { return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); } catch { return ""; } };
+  const dur = (s) => { if (s == null || !isFinite(s)) return ""; s = Math.round(s); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`; };
+  const ago = (ts) => { const s = (Date.now() - new Date(ts)) / 1000; if (!isFinite(s)) return ""; if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)}m ago`; if (s < 86400) return `${Math.floor(s / 3600)}h ago`; return `${Math.floor(s / 86400)}d ago`; };
+  const fmtTok = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n || 0));
+  const statusText = (s) => String(s || "").replace(/_/g, " ");
+  function rel(p) {
+    if (!p || !state.project) return p;
+    const norm = (x) => x.replace(/\\/g, "/");
+    const root = norm(state.project).replace(/\/$/, "").toLowerCase();
+    const n = norm(p);
+    return n.toLowerCase().startsWith(root + "/") ? n.slice(root.length + 1) : n;
+  }
+
+  const TOOLS = [
+    [/^(write_to_file|write_file|create_file)$/, "✎", "Writing", true],
+    [/(replace_file_content|multi_replace|sed_file|edit|notebook_edit)/, "±", "Editing", true],
+    [/^(view_file|read_file|read_resource)$/, "◉", "Reading", true],
+    [/^(list_dir|find_by_name)$/, "▤", "Browsing files", false],
+    [/(grep_search|search)/, "⌕", "Searching", false],
+    [/^(run_command|send_command_input|command_status)$/, "›_", "Running", false],
+    [/^(read_url_content|open_browser_url)$/, "⇲", "Opening", false],
+    [/^browser_|_browser/, "◐", "Using the browser", false],
+    [/subagent/, "◇", "Delegating", false],
+    [/^(ask_permission|ask_custom_permission)$/, "!", "Asking permission", false],
+  ];
+  function describeTool(name, params) {
+    const hit = TOOLS.find(([re]) => re.test(name || "")) || [null, "•", name || "Working", false];
+    const p = params || {};
+    const target = p.Path || p.AbsolutePath || p.TargetFile || p.File || p.FilePath || p.CommandLine || p.Command
+      || p.Query || p.SearchPath || p.DirectoryPath || p.Url || p.SearchDirectory || p.Pattern || "";
+    const isFile = hit[3] && typeof target === "string" && target && !/\s{2}/.test(target);
+    return { icon: hit[1], verb: hit[2], target: typeof target === "string" ? rel(target) : JSON.stringify(target), isFile };
+  }
+
+  // ---------- API ----------
+  const api = (path, opts) => fetch(path, opts).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
+  const q = () => `project=${encodeURIComponent(state.project)}`;
+
+  // ---------- projects ----------
+  async function loadProjects() {
+    const { projects } = await api("/api/projects");
+    state.projects = projects;
+    const fromUrl = new URLSearchParams(location.search).get("project");
+    const sel = $("project");
+    sel.textContent = "";
+    if (!projects.length) { sel.append(el("option", null, "No projects yet")); renderEmpty(true); return; }
+    for (const p of projects) { const o = el("option", null, `${p.name} — ${p.dir}`); o.value = p.dir; sel.append(o); }
+    const pick = projects.find((p) => fromUrl && p.dir.toLowerCase() === fromUrl.toLowerCase()) || projects[0];
+    sel.value = pick.dir;
+    openProject(pick.dir);
+  }
+  $("project").addEventListener("change", (e) => openProject(e.target.value));
+
+  function openProject(dir) {
+    state.project = dir; state.events = []; state.selected = "";
+    history.replaceState(null, "", `/?project=${encodeURIComponent(dir)}`);
+    if (state.es) state.es.close();
+    rebuildFeed();
+    const es = new EventSource(`/api/stream?${q()}`);
+    state.es = es;
+    es.addEventListener("ready", () => { document.body.classList.add("connected"); $("conn").textContent = "Live"; });
+    es.addEventListener("state", (e) => applyState(JSON.parse(e.data)));
+    es.addEventListener("reset", () => { state.events = []; rebuildFeed(); });
+    es.addEventListener("timeline", (e) => {
+      const batch = JSON.parse(e.data);
+      const stick = nearBottom();
+      for (const ev of batch) { state.events.push(ev); if (matches(ev)) renderEvent(ev); }
+      afterRender(stick, batch.some(matches));
+    });
+    es.onerror = () => { document.body.classList.remove("connected"); $("conn").textContent = "Reconnecting…"; };
+  }
+
+  // ---------- state: tasks, config ----------
+  function applyState(s) {
+    state.tasks = s.tasks; state.config = s.config || {};
+    renderTasks(); renderConfig(); renderHead(); renderStats(); renderDocs();
+    document.body.classList.toggle("busy", s.tasks.some((t) => t.status === "running"));
+  }
+
+  function renderTasks() {
+    const box = $("tasks");
+    box.textContent = "";
+    const list = [...state.tasks].reverse();
+    $("all-sub").textContent = `${state.tasks.length} task${state.tasks.length === 1 ? "" : "s"} · everything, live`;
+    for (const t of list) {
+      const b = el("button", `task${state.selected === t.id ? " active" : ""}`);
+      b.dataset.task = t.id;
+      const t1 = el("span", "t1");
+      t1.append(el("span", "num", t.id.split("-")[0]), el("span", "ttl", t.title));
+      const t2 = el("span", "t2");
+      t2.append(el("span", `pill ${t.status}`, statusText(t.status)), el("span", null, `${t.runs.length} run${t.runs.length === 1 ? "" : "s"}`), el("span", null, ago(t.updated_at)));
+      b.append(t1, t2);
+      box.append(b);
+    }
+    $("all-btn").classList.toggle("active", !state.selected);
+  }
+  document.querySelector("aside.left").addEventListener("click", (e) => {
+    const b = e.target.closest(".task"); if (!b) return;
+    state.selected = b.dataset.task || "";
+    renderTasks(); renderHead(); renderStats(); renderDocs(); rebuildFeed();
+  });
+
+  const currentTask = () => state.tasks.find((t) => t.id === state.selected)
+    || (!state.selected ? state.tasks.find((t) => t.status === "running") || state.tasks[state.tasks.length - 1] : null);
+
+  function renderHead() {
+    const t = state.selected ? currentTask() : null;
+    $("th-title").textContent = t ? t.title : "All activity";
+    $("th-sub").textContent = t ? `${t.id} · ${t.runs.length} run${t.runs.length === 1 ? "" : "s"}${t.conversation_id ? ` · conv ${t.conversation_id.slice(0, 8)}` : ""}` : "Claude ↔ Antigravity, as it happens";
+    const pipe = $("pipeline");
+    if (!t) { pipe.hidden = true; return; }
+    pipe.hidden = false; pipe.textContent = "";
+    const s = t.status;
+    const last = t.runs[t.runs.length - 1];
+    const stages = [
+      ["Spec", "done"],
+      ["Build", s === "running" ? "now" : (s === "failed" || s === "cancelled") ? "bad" : "done"],
+      ["Review", s === "awaiting_review" ? "now" : s === "changes_requested" ? "now" : s === "approved" ? "done" : ""],
+      ["Approved", s === "approved" ? "done" : ""],
+    ];
+    if (s === "running" && last && last.kind === "followup") stages[1][0] = `Fix #${last.n - 1}`;
+    stages.forEach(([name, cls], i) => {
+      if (i) pipe.append(el("span", "arrow", "→"));
+      const st = el("span", `stage ${cls}`); st.append(el("i"), document.createTextNode(name)); pipe.append(st);
+    });
+  }
+
+  function renderStats() {
+    const t = currentTask();
+    const evs = state.events.filter((e) => t && e.task === t.id);
+    const actions = evs.filter((e) => e.kind === "tool" && e.state === "DONE").length;
+    const tokens = evs.filter((e) => e.kind === "result").reduce((a, e) => a + (e.usage?.total_tokens || 0), 0);
+    $("st-status").textContent = t ? statusText(t.status) : "—";
+    $("st-steps").textContent = String(actions);
+    $("st-tokens").textContent = fmtTok(tokens);
+    $("stop").disabled = !(t && t.status === "running");
+    $("stop").dataset.task = t ? t.id : "";
+    renderFiles(t, evs);
+  }
+
+  function renderFiles(t, evs) {
+    const box = $("files");
+    const set = new Map();
+    for (const e of evs) {
+      if (e.kind === "tool" && e.state === "DONE") {
+        const d = describeTool(e.tool, e.params);
+        if (d.isFile && (d.verb === "Writing" || d.verb === "Editing")) set.set(d.target, d.verb === "Writing" ? "add" : "mod");
+      }
+      if (e.kind === "run_end" && e.changes) {
+        for (const f of e.changes.added || []) set.set(f, "add");
+        for (const f of e.changes.modified || []) set.set(f, "mod");
+        for (const f of e.changes.deleted || []) set.set(f, "del");
+      }
+    }
+    box.textContent = "";
+    const files = [...set].filter(([f]) => !/^\.bridge\//.test(f));
+    if (!files.length) { box.append(el("span", "hint", t ? "No files changed yet." : "Files Antigravity writes or edits show up here.")); return; }
+    for (const [f, op] of files) {
+      const b = el("button"); b.title = f;
+      b.append(el("span", `op ${op}`, op === "add" ? "+ " : op === "mod" ? "~ " : "− "), document.createTextNode(f));
+      if (op !== "del") b.addEventListener("click", () => openFile(f)); else b.disabled = true;
+      box.append(b);
+    }
+  }
+
+  function renderDocs() {
+    const t = state.selected ? currentTask() : null;
+    $("docs-card").hidden = !t;
+    if (!t) return;
+    const box = $("docs"); box.textContent = "";
+    const add = (label, which) => { const b = el("button", "btn", label); b.addEventListener("click", () => openDoc(t.id, which, label)); box.append(b); };
+    add("Spec", "spec");
+    for (let i = 0; i < t.runs.length; i++) if (t.runs[i].kind === "followup") add(`Follow-up ${t.runs[i].n}`, `followup-${t.runs[i].n}`);
+    if (t.has_report) add("Report", "report");
+  }
+
+  // elapsed timer for the live run
+  setInterval(() => {
+    const t = currentTask();
+    const last = t && t.runs[t.runs.length - 1];
+    if (!last) { $("st-elapsed").textContent = "—"; return; }
+    const end = last.finished_at ? new Date(last.finished_at) : (t.status === "running" ? new Date() : null);
+    $("st-elapsed").textContent = end ? dur((end - new Date(last.started_at)) / 1000) : dur(last.duration_seconds);
+    document.querySelectorAll("[data-live-since]").forEach((n) => { n.textContent = dur((Date.now() - new Date(n.dataset.liveSince)) / 1000); });
+  }, 1000);
+
+  $("stop").addEventListener("click", async () => {
+    const task = $("stop").dataset.task; if (!task) return;
+    if (!confirm("Stop Antigravity's current run? Claude will see it as cancelled.")) return;
+    try { await api(`/api/cancel?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task }) }); }
+    catch (e) { alert(e.message); }
+  });
+
+  // ---------- agent settings ----------
+  async function loadModels() {
+    try {
+      const { models } = await api("/api/models");
+      state.models = models;
+      const sel = $("cfg-model");
+      const groups = new Map();
+      const fam = (m) => /^gemini-pro-orchestrator/.test(m.id) ? "Orchestrator" : /^gemini/.test(m.id) ? "Gemini" : /^claude/.test(m.id) ? "Claude" : "Other";
+      for (const m of models) { const g = fam(m); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); }
+      for (const [g, list] of groups) {
+        const og = document.createElement("optgroup"); og.label = g;
+        for (const m of list) { const o = el("option", null, m.name); o.value = m.id; og.append(o); }
+        sel.append(og);
+      }
+      renderConfig();
+    } catch { /* models are optional */ }
+  }
+  let mode = "";
+  function renderConfig() {
+    const c = state.config || {};
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest(".card .field")) return;
+    $("cfg-model").value = c.model || "";
+    mode = c.mode || "";
+    document.querySelectorAll("#cfg-mode button").forEach((b) => b.classList.toggle("on", b.dataset.v === mode));
+    $("cfg-cmd").value = typeof c.allow_commands === "boolean" ? String(c.allow_commands) : "";
+    $("cmd-warn").hidden = $("cfg-cmd").value !== "true";
+    $("cfg-timeout").value = c.timeout_minutes || "";
+  }
+  $("cfg-mode").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    mode = b.dataset.v;
+    document.querySelectorAll("#cfg-mode button").forEach((x) => x.classList.toggle("on", x === b));
+  });
+  $("cfg-cmd").addEventListener("change", () => { $("cmd-warn").hidden = $("cfg-cmd").value !== "true"; });
+  $("cfg-save").addEventListener("click", async () => {
+    const body = { model: $("cfg-model").value || undefined, mode: mode || undefined };
+    const cmd = $("cfg-cmd").value; if (cmd) body.allow_commands = cmd === "true";
+    const t = Number($("cfg-timeout").value); if (t) body.timeout_minutes = t;
+    try {
+      const { config } = await api(`/api/config?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      state.config = config;
+      $("cfg-saved").hidden = false; setTimeout(() => { $("cfg-saved").hidden = true; }, 2500);
+    } catch (e) { alert(e.message); }
+  });
+
+  // ---------- viewer ----------
+  async function openFile(path) {
+    try {
+      const f = await api(`/api/file?${q()}&path=${encodeURIComponent(path)}`);
+      $("v-path").textContent = f.path;
+      $("v-meta").textContent = f.binary ? "binary file" : `${f.text.split("\n").length} lines · ${(f.size / 1024).toFixed(1)} KB${f.truncated ? " · truncated" : ""}`;
+      const body = $("v-body"); body.textContent = "";
+      if (!f.binary) {
+        const lines = f.text.replace(/\n$/, "").split("\n");
+        const wrap = el("div", "code");
+        wrap.append(el("div", "ln", lines.map((_, i) => i + 1).join("\n")), el("pre", null, lines.join("\n")));
+        body.append(wrap);
+      }
+      $("viewer").showModal();
+    } catch (e) { alert(`Can't open ${path}: ${e.message}`); }
+  }
+  async function openDoc(task, which, label) {
+    try {
+      const d = await api(`/api/doc?${q()}&task=${encodeURIComponent(task)}&which=${encodeURIComponent(which)}`);
+      $("v-path").textContent = `${task} · ${label}`;
+      $("v-meta").textContent = "";
+      const body = $("v-body"); body.textContent = ""; body.append(mdNode(d.text));
+      $("viewer").showModal();
+    } catch (e) { alert(e.message); }
+  }
+  $("v-close").addEventListener("click", () => $("viewer").close());
+  $("viewer").addEventListener("click", (e) => { if (e.target === $("viewer")) $("viewer").close(); });
+
+  // ---------- feed ----------
+  const matches = (ev) => !state.selected || ev.task === state.selected;
+  const center = $("center");
+  const nearBottom = () => center.scrollHeight - center.scrollTop - center.clientHeight < 140;
+  function afterRender(stick, changed) {
+    if (!changed) return;
+    renderStats();
+    if (stick) center.scrollTop = center.scrollHeight; else $("jump").hidden = false;
+    $("feed").querySelector(".empty")?.remove();
+  }
+  center.addEventListener("scroll", () => { if (nearBottom()) $("jump").hidden = true; });
+  $("jump").addEventListener("click", () => { center.scrollTo({ top: center.scrollHeight, behavior: "smooth" }); $("jump").hidden = true; });
+
+  function rebuildFeed() {
+    const feed = $("feed"); feed.textContent = "";
+    state.runCards.clear(); state.stepRows.clear();
+    const evs = state.events.filter(matches);
+    if (!evs.length) renderEmpty(false);
+    for (const ev of evs) renderEvent(ev);
+    center.scrollTop = center.scrollHeight;
+    renderStats();
+  }
+  function renderEmpty(noProject) {
+    const box = el("div", "empty");
+    const duo = el("div", "duo"); duo.append(el("div", "av claude", "C"), el("div", "av agy", "A"));
+    box.append(duo, el("div", "big", noProject ? "No bridged projects yet" : "Waiting for the first spec"),
+      el("div", null, noProject ? "Ask Claude to build something with Antigravity. The project appears here as soon as the first task is sent."
+        : "When Claude sends a task, you'll watch it here: the spec, every step Antigravity takes, the review and the fixes."));
+    $("feed").append(box);
+  }
+
+  function msg(kind, who, role, tag, ts, extraHead) {
+    const m = el("div", `msg ${kind}`);
+    m.append(el("div", `av ${kind}`, kind === "claude" ? "C" : kind === "agy" ? "A" : "U"));
+    const b = el("div", "bubble");
+    const h = el("div", "bh");
+    h.append(el("span", "who", who), el("span", "role", role));
+    if (tag) h.append(el("span", "kind", tag));
+    if (extraHead) for (const x of extraHead) h.append(x);
+    h.append(el("span", "time", clock(ts)));
+    b.append(h); m.append(b);
+    $("feed").append(m);
+    return b;
+  }
+  function clampable(bubble, text) {
+    const body = el("div", "bb"); const node = mdNode(text);
+    body.append(node); bubble.append(body);
+    requestAnimationFrame(() => {
+      if (node.scrollHeight > 300) {
+        body.classList.add("clamp");
+        const more = el("button", "more", "Show everything ↓");
+        more.addEventListener("click", () => { const open = body.classList.toggle("clamp"); more.textContent = open ? "Show everything ↓" : "Show less ↑"; });
+        bubble.append(more);
+      }
+    });
+  }
+  const taskTag = (id) => (state.selected ? null : el("span", "chip", id ? id.split("-")[0] : ""));
+
+  function runCard(ev) {
+    const key = `${ev.task}#${ev.run}`;
+    let card = state.runCards.get(key);
+    if (!card) {
+      const modelChip = el("span", "chip", "model: default");
+      const timer = el("span", "chip");
+      const bubble = msg("agy", "Antigravity", "Engineer", ev.run > 1 ? `Fix #${ev.run - 1}` : "Build", ev.ts, [taskTag(ev.task), modelChip, timer].filter(Boolean));
+      const steps = el("div", "steps");
+      bubble.append(steps);
+      card = { bubble, steps, modelChip, timer };
+      state.runCards.set(key, card);
+    }
+    return card;
+  }
+
+  function renderEvent(ev) {
+    const a = ev.actor;
+    if (a === "claude" && ev.kind === "spec") {
+      const b = msg("claude", "Claude", "Architect", "Spec", ev.ts, [taskTag(ev.task)].filter(Boolean));
+      const title = el("div", "bb"); title.style.paddingBottom = "0"; title.append(el("strong", null, ev.title || ev.task));
+      b.append(title); clampable(b, ev.text); return;
+    }
+    if (a === "claude" && ev.kind === "followup") {
+      const b = msg("claude", "Claude", "Architect", "Follow-up", ev.ts, [taskTag(ev.task)].filter(Boolean));
+      clampable(b, ev.text); return;
+    }
+    if (a === "claude" && ev.kind === "review") {
+      const b = msg("claude", "Claude", "Architect", "Review", ev.ts, [taskTag(ev.task)].filter(Boolean));
+      const body = el("div", "bb");
+      const ok = ev.verdict === "approved";
+      body.append(el("div", `verdict ${ev.verdict}`, ok ? "✓ Approved" : "↺ Changes requested"));
+      if (ev.text) body.append(mdNode(ev.text));
+      b.append(body); return;
+    }
+    if (ev.kind === "cancel") {
+      const s = el("div", "sys"); s.append(el("b", null, a === "user" ? "You" : "Claude"), document.createTextNode(` stopped ${ev.task}`));
+      $("feed").append(s); return;
+    }
+    if (a === "user" && ev.kind === "config") {
+      const c = ev.config || {};
+      const parts = [c.model ? `model ${c.model}` : "model: Claude's choice", c.mode ? `mode ${c.mode}` : null,
+        typeof c.allow_commands === "boolean" ? (c.allow_commands ? "commands allowed" : "commands blocked") : null,
+        c.timeout_minutes ? `${c.timeout_minutes} min limit` : null].filter(Boolean);
+      const s = el("div", "sys"); s.append(el("b", null, "You"), document.createTextNode(` set the agent: ${parts.join(" · ")}`));
+      $("feed").append(s); return;
+    }
+    if (a !== "antigravity") return;
+
+    const card = runCard(ev);
+    if (ev.kind === "run_start") {
+      card.modelChip.textContent = `model: ${ev.model || "default"}`;
+      card.timer.dataset.liveSince = ev.ts;
+      card.timer.textContent = "0s";
+      if (ev.allow_commands) card.modelChip.after(el("span", "chip", "commands on"));
+      return;
+    }
+    if (ev.kind === "init") return;
+    if (ev.kind === "tool") {
+      const key = `${ev.task}#${ev.run}#${ev.step}`;
+      let row = state.stepRows.get(key);
+      const d = describeTool(ev.tool, ev.params);
+      if (!row) {
+        row = el("div", "step");
+        row.append(el("span", "ic", d.icon));
+        const what = el("span", "what");
+        what.append(el("span", "verb", d.verb));
+        if (d.target) {
+          if (d.isFile) { const t = el("button", "target link", d.target); t.title = d.target; t.addEventListener("click", () => openFile(d.target)); what.append(t); }
+          else { const t = el("span", "target", d.target); t.title = d.target; what.append(t); }
+        }
+        row.append(what, el("span", "dur"));
+        card.steps.append(row);
+        state.stepRows.set(key, row);
+      }
+      const durEl = row.querySelector(".dur");
+      row.classList.toggle("active", ev.state !== "DONE");
+      durEl.textContent = "";
+      if (ev.state === "DONE") durEl.textContent = dur(ev.duration) || "✓";
+      else durEl.append(el("span", "spin"));
+      return;
+    }
+    if (ev.kind === "thinking") {
+      const row = el("div", "step");
+      row.append(el("span", "ic", "∴"), el("span", "what"), el("span", "dur", dur(ev.duration)));
+      row.querySelector(".what").append(el("span", "verb", "Thinking"));
+      card.steps.append(row); return;
+    }
+    if (ev.kind === "text") {
+      // Replies stream in small chunks: grow one block until a step interrupts it.
+      let say = card.steps.lastElementChild;
+      if (!say || !say.classList.contains("say")) { say = el("div", "say"); say.dataset.src = ""; card.steps.append(say); }
+      say.dataset.src += ev.text;
+      say.textContent = ""; say.append(mdNode(say.dataset.src));
+      return;
+    }
+    if (ev.kind === "stderr") {
+      if (/permission|denied/i.test(ev.text)) card.bubble.append(el("div", "warnrow", "Antigravity tried to run a terminal command, but commands are blocked. To allow them, choose “Allow” under Terminal commands →"));
+      return;
+    }
+    if (ev.kind === "result") {
+      if (ev.denied && ev.denied.length && !card.bubble.querySelector(".warnrow")) {
+        card.bubble.append(el("div", "warnrow", `Blocked: ${ev.denied.map((d) => d.display_name || d.action).join(", ")}. Allow terminal commands in the agent panel if you want it to run them.`));
+      }
+      card.tokens = ev.usage?.total_tokens || 0;
+      return;
+    }
+    if (ev.kind === "run_end") {
+      delete card.timer.dataset.liveSince;
+      card.timer.textContent = dur(ev.duration);
+      if (ev.status !== "done" && ev.error) card.bubble.append(el("div", "errrow", ev.error));
+      const f = el("div", "bf");
+      f.append(el("span", `pill ${ev.status === "done" ? "approved" : ev.status}`, ev.status === "done" ? "finished" : ev.status));
+      if (card.tokens) f.append(el("span", null, `${fmtTok(card.tokens)} tokens`));
+      const ch = ev.changes || {};
+      const add = (list, op, sign) => (list || []).filter((x) => !/^\.bridge\//.test(x)).forEach((file) => {
+        const b = el("button", "fchip"); b.append(el("span", `op ${op}`, sign), document.createTextNode(file));
+        if (op !== "del") b.addEventListener("click", () => openFile(file));
+        f.append(b);
+      });
+      add(ch.added, "add", "+"); add(ch.modified, "mod", "~"); add(ch.deleted, "del", "−");
+      if (![...(ch.added || []), ...(ch.modified || []), ...(ch.deleted || [])].some((x) => !/^\.bridge\//.test(x))) f.append(el("span", null, "No project files changed"));
+      card.bubble.append(f);
+      return;
+    }
+  }
+
+  // ---------- boot ----------
+  loadModels();
+  loadProjects().catch((e) => { $("conn").textContent = e.message; });
+})();
+</script>
+</body>
+</html>

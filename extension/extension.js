@@ -1,0 +1,390 @@
+'use strict';
+// Antigravity Bridged for Antigravity IDE / VS Code.
+// Follows .bridge/timeline.ndjson in each open folder and shows the work live:
+// status bar, Live Console panel, files opened as they are edited, changed
+// lines highlighted, notifications, and a plain-text live log.
+
+const vscode = require('vscode');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+
+const POLL_MS = 400;
+const HIGHLIGHT_MS = 12000;
+// Antigravity's own names include edit_file, replace_file_content, multi_replace_file_content, write_to_file.
+const EDIT_TOOLS = /^(write_to_file|write_file|create_file)$|edit|replace_file_content|multi_replace|sed_file/;
+const WRITE_TOOLS = /^(write_to_file|write_file|create_file)$/;
+
+let output;
+let status;
+let panel;
+let panelProject;
+let highlight;
+const trackers = new Map();
+const cfg = () => vscode.workspace.getConfiguration('antigravityBridged');
+
+// ---------- helpers ----------
+
+function verbFor(tool) {
+  if (WRITE_TOOLS.test(tool)) return 'Writing';
+  if (EDIT_TOOLS.test(tool)) return 'Editing';
+  if (/^(view_file|read_file)$/.test(tool)) return 'Reading';
+  if (/^(list_dir|find_by_name)$/.test(tool)) return 'Browsing';
+  if (/search/.test(tool)) return 'Searching';
+  if (/^(run_command|send_command_input|command_status)$/.test(tool)) return 'Running';
+  if (/browser/.test(tool)) return 'Using the browser';
+  return tool || 'Working';
+}
+
+function targetOf(params) {
+  const p = params || {};
+  const t = p.Path || p.AbsolutePath || p.TargetFile || p.File || p.FilePath || p.CommandLine || p.Command
+    || p.Query || p.DirectoryPath || p.SearchPath || p.Url || '';
+  return typeof t === 'string' ? t : '';
+}
+
+function relTo(root, p) {
+  if (!p) return '';
+  const r = path.relative(root, p);
+  return r && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep).join('/') : p;
+}
+
+function insideProject(root, file) {
+  if (!file || !path.isAbsolute(file)) return false;
+  const r = path.relative(root, file);
+  if (!r || r.startsWith('..') || path.isAbsolute(r)) return false;
+  return !r.split(path.sep).some((x) => x === '.bridge' || x === '.git' || x === 'node_modules');
+}
+
+function readTextSafe(file) { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } }
+
+function notify(kind, message, ...actions) {
+  if (!cfg().get('notifications')) return Promise.resolve(undefined);
+  const fn = kind === 'warn' ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+  return fn(message, ...actions);
+}
+
+// ---------- status bar ----------
+
+function setIdle(text) {
+  status.text = `$(broadcast) ${text || 'Bridge'}`;
+  status.tooltip = 'Antigravity Bridged: idle. Click to open the Live Console.';
+  status.backgroundColor = undefined;
+  status.show();
+}
+
+function setBusy(text, tooltip) {
+  status.text = `$(sync~spin) ${text}`;
+  status.tooltip = tooltip || 'Antigravity is working. Click to watch it in the Live Console.';
+  status.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
+  status.show();
+}
+
+// ---------- Live Console (server + panel) ----------
+
+function port() { return Number(cfg().get('consolePort')) || 4590; }
+
+function ping() {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port: port(), path: '/api/ping', headers: { host: `127.0.0.1:${port()}` }, timeout: 800 }, (res) => {
+      let b = ''; res.on('data', (d) => { b += d; });
+      res.on('end', () => { try { resolve(JSON.parse(b).app === 'antigravity-bridged-console'); } catch { resolve(false); } });
+    });
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => resolve(false));
+  });
+}
+
+function findConsoleScript() {
+  const set = cfg().get('serverPath');
+  if (set && fs.existsSync(set)) return set;
+  // Claude Code keeps MCP servers in ~/.claude.json: find the bridge's index.js there.
+  const claudeJson = readTextSafe(path.join(os.homedir(), '.claude.json'));
+  if (claudeJson) {
+    try {
+      const stack = [JSON.parse(claudeJson)];
+      while (stack.length) {
+        const o = stack.pop();
+        if (!o || typeof o !== 'object') continue;
+        const srv = o.mcpServers && o.mcpServers['antigravity-bridged'];
+        const idx = srv && Array.isArray(srv.args) && srv.args.find((a) => /index\.js$/.test(a));
+        if (idx) {
+          const c = path.join(path.dirname(idx), 'console.js');
+          if (fs.existsSync(c)) return c;
+        }
+        for (const v of Object.values(o)) if (v && typeof v === 'object') stack.push(v);
+      }
+    } catch { /* fall through */ }
+  }
+  return null;
+}
+
+async function ensureConsole() {
+  if (await ping()) return true;
+  const script = findConsoleScript();
+  if (!script) return false;
+  const child = spawn('node', [script], {
+    detached: true, windowsHide: true, stdio: 'ignore',
+    env: { ...process.env, AGB_CONSOLE_PORT: String(port()) },
+  });
+  child.on('error', () => {});
+  child.unref();
+  for (let i = 0; i < 25; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    if (await ping()) return true;
+  }
+  return false;
+}
+
+async function openConsole(projectDir, { reveal = true } = {}) {
+  if (!(await ensureConsole())) {
+    const pick = await vscode.window.showErrorMessage(
+      'Antigravity Bridged: the Live Console is not running and console.js was not found.',
+      'Set server path',
+    );
+    if (pick) vscode.commands.executeCommand('workbench.action.openSettings', 'antigravityBridged.serverPath');
+    return;
+  }
+  const local = vscode.Uri.parse(`http://localhost:${port()}/${projectDir ? `?project=${encodeURIComponent(projectDir)}` : ''}`);
+  const url = (await vscode.env.asExternalUri(local)).toString(true);
+  if (panel) {
+    if (projectDir && projectDir !== panelProject) { panelProject = projectDir; panel.webview.html = panelHtml(url); }
+    if (reveal) panel.reveal(vscode.ViewColumn.Beside, true);
+    return;
+  }
+  panel = vscode.window.createWebviewPanel('antigravityBridged.console', 'Bridge · Live',
+    { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+    { enableScripts: true, retainContextWhenHidden: true });
+  panelProject = projectDir;
+  panel.webview.html = panelHtml(url);
+  panel.onDidDispose(() => { panel = undefined; panelProject = undefined; });
+}
+
+function panelHtml(url) {
+  const origin = new URL(url).origin;
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origin} http://localhost:${port()} http://127.0.0.1:${port()}; style-src 'unsafe-inline';">
+<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#090b10}iframe{border:0;width:100%;height:100vh;display:block}</style>
+</head><body><iframe src="${esc(url)}" title="Antigravity Bridged Live Console"></iframe></body></html>`;
+}
+
+// ---------- follow edits ----------
+
+async function showEdit(tracker, file, before) {
+  const after = readTextSafe(file);
+  if (after === null) return;
+  let doc;
+  try { doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file)); } catch { return; }
+  const column = panel && panel.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Two : vscode.ViewColumn.One;
+  const editor = await vscode.window.showTextDocument(doc, { viewColumn: column, preserveFocus: true, preview: false });
+
+  // Changed region: trim the common head and tail of the old and new text.
+  const a = before === null ? [] : before.split(/\r?\n/);
+  const b = after.split(/\r?\n/);
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const first = Math.min(head, Math.max(doc.lineCount - 1, 0));
+  const last = Math.max(first, Math.min(b.length - tail - 1, doc.lineCount - 1));
+  if (before !== null && head === a.length && head === b.length) return; // nothing changed
+
+  const range = new vscode.Range(first, 0, last, Number.MAX_SAFE_INTEGER);
+  editor.setDecorations(highlight, [{ range, hoverMessage: `Changed by Antigravity (${tracker.label})` }]);
+  editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  clearTimeout(tracker.hlTimer);
+  tracker.hlTimer = setTimeout(() => editor.setDecorations(highlight, []), HIGHLIGHT_MS);
+}
+
+// ---------- per-folder tracker ----------
+
+class Tracker {
+  constructor(folder) {
+    this.root = folder.uri.fsPath;
+    this.label = folder.name;
+    this.file = path.join(this.root, '.bridge', 'timeline.ndjson');
+    this.offset = -1;
+    this.carry = '';
+    this.before = new Map();
+    this.titles = new Map();
+    this.timer = setInterval(() => this.poll(), POLL_MS);
+    this.restore();
+    this.poll();
+  }
+
+  dispose() { clearInterval(this.timer); clearTimeout(this.hlTimer); }
+
+  // On start, pick up a run that is already going (without replaying old events).
+  restore() {
+    const dir = path.join(this.root, '.bridge', 'tasks');
+    let files = [];
+    try { files = fs.readdirSync(dir).filter((f) => /^\d{3,}-.*\.json$/.test(f)); } catch { return; }
+    for (const f of files) {
+      try {
+        const m = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+        this.titles.set(m.id, m.title);
+        if (m.status === 'running') setBusy(`Antigravity is working · ${m.title}`);
+      } catch { /* skip */ }
+    }
+    if (!files.length) return;
+    if (status.text.indexOf('sync~spin') < 0) setIdle();
+  }
+
+  poll() {
+    let st;
+    try { st = fs.statSync(this.file); } catch { return; }
+    if (this.offset < 0) { this.offset = st.size; return; } // start at the end; restore() set the status
+    if (st.size < this.offset) { this.offset = 0; this.carry = ''; }
+    if (st.size === this.offset) return;
+    const fd = fs.openSync(this.file, 'r');
+    try {
+      const buf = Buffer.alloc(st.size - this.offset);
+      fs.readSync(fd, buf, 0, buf.length, this.offset);
+      this.offset = st.size;
+      const lines = (this.carry + buf.toString('utf8')).split('\n');
+      this.carry = lines.pop();
+      for (const l of lines) {
+        if (!l.trim()) continue;
+        let ev; try { ev = JSON.parse(l); } catch { continue; }
+        try { this.handle(ev); } catch (e) { output.appendLine(`! ${e.message}`); }
+      }
+    } finally { fs.closeSync(fd); }
+  }
+
+  log(who, text) {
+    const t = new Date().toLocaleTimeString();
+    output.appendLine(`[${t}] ${who.padEnd(11)} ${text}`);
+  }
+
+  handle(ev) {
+    const task = ev.task || '';
+    const title = this.titles.get(task) || task;
+    if (ev.actor === 'claude') {
+      if (ev.kind === 'spec') {
+        this.titles.set(task, ev.title || task);
+        this.log('Claude', `sent task ${task}: ${ev.title}`);
+        if (cfg().get('autoOpenConsole')) openConsole(this.root, { reveal: true });
+        notify('info', `Claude sent a new task to Antigravity: ${ev.title}`, 'Watch live').then((a) => a && openConsole(this.root));
+      } else if (ev.kind === 'followup') {
+        this.log('Claude', `asked for fixes on ${task}`);
+        notify('info', `Claude asked Antigravity for fixes on "${title}".`, 'Watch live').then((a) => a && openConsole(this.root));
+      } else if (ev.kind === 'review') {
+        const ok = ev.verdict === 'approved';
+        this.log('Claude', `${ok ? 'approved' : 'requested changes on'} ${task}${ev.text ? `: ${ev.text}` : ''}`);
+        notify('info', ok ? `✓ Claude approved "${title}".` : `Claude requested changes on "${title}".`);
+        if (ok) setIdle(`Approved · ${title}`);
+      }
+      return;
+    }
+    if (ev.actor === 'user' && ev.kind === 'config') { this.log('You', `changed the agent settings: ${JSON.stringify(ev.config)}`); return; }
+    if (ev.kind === 'cancel') { this.log(ev.actor === 'user' ? 'You' : 'Claude', `stopped ${task}`); return; }
+    if (ev.actor !== 'antigravity') return;
+
+    switch (ev.kind) {
+      case 'run_start':
+        this.log('Antigravity', `started ${ev.run > 1 ? `fix #${ev.run - 1}` : 'building'} ${task} (model ${ev.model || 'default'})`);
+        setBusy(`Antigravity is working · ${title}`);
+        if (cfg().get('autoOpenConsole')) openConsole(this.root, { reveal: false });
+        break;
+      case 'thinking':
+        setBusy(`Antigravity: thinking… · ${title}`);
+        break;
+      case 'tool': {
+        const target = targetOf(ev.params);
+        const shown = relTo(this.root, target);
+        const verb = verbFor(ev.tool);
+        if (ev.state !== 'DONE') {
+          setBusy(`Antigravity: ${verb} ${path.basename(shown) || ''}`.trim(), `${verb} ${shown}`);
+          if (EDIT_TOOLS.test(ev.tool) && insideProject(this.root, target)) this.before.set(target, readTextSafe(target));
+        } else {
+          this.log('Antigravity', `${verb} ${shown}${ev.duration ? ` (${ev.duration.toFixed(1)}s)` : ''}`);
+          if (EDIT_TOOLS.test(ev.tool) && insideProject(this.root, target) && cfg().get('followEdits')) {
+            const before = this.before.has(target) ? this.before.get(target) : null;
+            this.before.delete(target);
+            setTimeout(() => showEdit(this, target, before), 150);
+          }
+        }
+        break;
+      }
+      case 'text':
+        this.reply = (this.reply || '') + ev.text;
+        break;
+      case 'result':
+        if (this.reply) { this.log('Antigravity', `says: ${this.reply.trim().replace(/\s+/g, ' ').slice(0, 400)}`); this.reply = ''; }
+        if (ev.denied && ev.denied.length) {
+          notify('warn', 'Antigravity was blocked from running a terminal command. You can allow commands in the Live Console.', 'Open console')
+            .then((a) => a && openConsole(this.root));
+        }
+        break;
+      case 'run_end': {
+        const ch = ev.changes || {};
+        const files = [...(ch.added || []), ...(ch.modified || []), ...(ch.deleted || [])].filter((f) => !f.startsWith('.bridge/'));
+        this.log('Antigravity', `${ev.status === 'done' ? 'finished' : ev.status} ${task} in ${ev.duration}s · ${files.length} file(s) changed`);
+        if (ev.status === 'done') {
+          setIdle(`Waiting for Claude's review · ${title}`);
+          notify('info', `Antigravity finished "${title}" (${files.length} file${files.length === 1 ? '' : 's'} changed). Claude is reviewing it.`, 'Open console')
+            .then((a) => a && openConsole(this.root));
+        } else {
+          setIdle(`${ev.status} · ${title}`);
+          notify('warn', `Antigravity run ${ev.status} on "${title}".${ev.error ? ` ${ev.error}` : ''}`, 'Open console')
+            .then((a) => a && openConsole(this.root));
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+
+function syncFolders() {
+  const folders = vscode.workspace.workspaceFolders || [];
+  const want = new Set(folders.map((f) => f.uri.fsPath));
+  for (const [k, t] of trackers) if (!want.has(k)) { t.dispose(); trackers.delete(k); }
+  for (const f of folders) if (f.uri.scheme === 'file' && !trackers.has(f.uri.fsPath)) trackers.set(f.uri.fsPath, new Tracker(f));
+}
+
+function currentProject() {
+  const active = vscode.window.activeTextEditor && vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri);
+  if (active) return active.uri.fsPath;
+  const withBridge = (vscode.workspace.workspaceFolders || []).find((f) => fs.existsSync(path.join(f.uri.fsPath, '.bridge')));
+  return withBridge ? withBridge.uri.fsPath : (vscode.workspace.workspaceFolders || [])[0]?.uri.fsPath;
+}
+
+// ---------- activation ----------
+
+function activate(context) {
+  output = vscode.window.createOutputChannel('Antigravity Bridged');
+  status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+  status.command = 'antigravityBridged.openConsole';
+  highlight = vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    backgroundColor: 'rgba(90, 168, 255, 0.16)',
+    overviewRulerColor: 'rgba(90, 168, 255, 0.9)',
+    overviewRulerLane: vscode.OverviewRulerLane.Left,
+    borderWidth: '0 0 0 3px', borderStyle: 'solid', borderColor: 'rgba(90, 168, 255, 0.9)',
+  });
+  setIdle();
+
+  context.subscriptions.push(
+    output, status, highlight,
+    vscode.commands.registerCommand('antigravityBridged.openConsole', () => openConsole(currentProject())),
+    vscode.commands.registerCommand('antigravityBridged.showLog', () => output.show(true)),
+    vscode.commands.registerCommand('antigravityBridged.toggleFollow', async () => {
+      const next = !cfg().get('followEdits');
+      await cfg().update('followEdits', next, vscode.ConfigurationTarget.Global);
+      vscode.window.showInformationMessage(`Antigravity Bridged: follow edits ${next ? 'on' : 'off'}.`);
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(syncFolders),
+    { dispose: () => { for (const t of trackers.values()) t.dispose(); trackers.clear(); } },
+  );
+  syncFolders();
+  output.appendLine('Antigravity Bridged is watching this workspace. Claude and Antigravity activity appears here live.');
+}
+
+function deactivate() {}
+
+module.exports = { activate, deactivate };
