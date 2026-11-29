@@ -46,6 +46,31 @@ Antigravity Bridged is an [MCP](https://modelcontextprotocol.io) server that tur
 
 ## Install
 
+### As a Claude Code plugin (recommended)
+
+In Claude Code, run:
+
+```
+/plugin install antigravity-bridged --marketplace Saifi-DEV-Ux/antigravity-bridged
+```
+
+On a Claude Code version older than 2.1.275, add the marketplace first, then install:
+
+```
+/plugin marketplace add Saifi-DEV-Ux/antigravity-bridged
+/plugin install antigravity-bridged@antigravity-bridged
+```
+
+From a terminal, use `claude plugin marketplace add Saifi-DEV-Ux/antigravity-bridged` and `claude plugin install antigravity-bridged@antigravity-bridged`.
+
+The plugin brings the MCP server and the `antigravity-bridged` skill, which teaches Claude the architect workflow. Install it for your user (the default), not for a single project, so the bridge works in every project you open. Then run `/reload-plugins` or restart Claude Code. Update it later from `/plugin`, or with `claude plugin update antigravity-bridged`.
+
+If you installed the bridge with `install.ps1` or `install.sh` before, remove that copy first (`install.ps1 -Uninstall` or `./install.sh --uninstall`), or Claude will see every tool twice.
+
+### With the installer script
+
+For Claude Code setups without plugins, or to run the bridge from a clone you edit:
+
 ```powershell
 git clone https://github.com/Saifi-DEV-Ux/antigravity-bridged.git
 cd antigravity-bridged
@@ -54,15 +79,15 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 On macOS or Linux, run `./install.sh` instead.
 
-The installer registers the MCP server in Claude Code for your user (`~/.claude.json`, with a backup) and installs the `antigravity-bridged` skill, which teaches Claude the architect workflow. Restart Claude Code afterwards, and keep the cloned folder where it is, since Claude Code runs the server from there.
+The installer registers the MCP server in Claude Code for your user (`~/.claude.json`, with a backup) and copies the skill to `~/.claude/skills/`. Restart Claude Code afterwards, and keep the cloned folder where it is, since Claude Code runs the server from there. To remove it, run `install.ps1 -Uninstall` (or `./install.sh --uninstall`).
 
-Optional, for Antigravity IDE (or VS Code): install the extension that brings the live view into the editor.
+### Antigravity IDE extension (optional)
+
+The extension brings the live view into Antigravity IDE or VS Code. It isn't part of the Claude Code plugin. Install it from a clone:
 
 ```powershell
 node scripts/package-extension.js --install
 ```
-
-To remove the bridge, run `install.ps1 -Uninstall` (or `./install.sh --uninstall`).
 
 ## Usage
 
@@ -136,7 +161,7 @@ Options for `dispatch` and `followup`:
 
 ## Configuration
 
-Optional environment variables, set in the `env` block of the server entry in `~/.claude.json`:
+Optional environment variables. With the installer script, set them in the `env` block of the server entry in `~/.claude.json`. With the plugin, set them in the environment Claude Code starts from, since the server inherits it.
 
 | Variable | Purpose |
 | --- | --- |
@@ -188,7 +213,8 @@ npm run test:live
 | `server/bridge.js` | Task store, and the worker that drives `agy` and writes the live timeline |
 | `server/console.js`, `server/console.html` | The Live Console: a zero-dependency local server and a single-page UI |
 | `extension/` | The Antigravity IDE / VS Code extension (`scripts/package-extension.js` builds the `.vsix`) |
-| `skill/SKILL.md` | The skill that teaches Claude the architect workflow |
+| `skills/antigravity-bridged/SKILL.md` | The skill that teaches Claude the architect workflow |
+| `.claude-plugin/` | The Claude Code plugin manifest, and the marketplace that lists it |
 
 ## بالدارجة
 
@@ -200,7 +226,7 @@ Antigravity Bridged يخلّي Claude Code هو المهندس تاع البرو
 
 **في Antigravity IDE:** l'extension تحطّلك الـ console جنب الكود، والملف يتحل وحدو كي الـ agent يبدّل فيه، والسطورة اللي تبدّلو يتلوّنو.
 
-**التثبيت:** دير clone للـ repo، شغّل `install.ps1`، وعاود افتح Claude Code. باش تزيد l'extension: `node scripts/package-extension.js --install`.
+**التثبيت:** في Claude Code اكتب `/plugin install antigravity-bridged --marketplace Saifi-DEV-Ux/antigravity-bridged` وثبّتو للـ user باش يخدم في كامل البروجيات. إذا كنت ثبّتو من قبل بـ `install.ps1`، نحّيه بـ `install.ps1 -Uninstall` قبل. باش تزيد l'extension: `node scripts/package-extension.js --install`.
 
 **الاستعمال:** قول لـ Claude مثلاً: "خلّي front-end engineer يزيد dark mode، وفي نفس الوقت technical writer يكتب الـ README". هو يتكفّل بالباقي.
 

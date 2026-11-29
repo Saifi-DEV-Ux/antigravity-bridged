@@ -1,0 +1,12 @@
+{
+  "name": "antigravity-bridged",
+  "description": "Antigravity Bridged: Claude is the architect, Google Antigravity agents write the code.",
+  "owner": { "name": "Saifi-DEV-Ux", "url": "https://github.com/Saifi-DEV-Ux" },
+  "plugins": [
+    {
+      "name": "antigravity-bridged",
+      "source": "./",
+      "description": "Claude plans, specs and reviews; a team of Google Antigravity agents writes the code. Includes the MCP server, the architect skill and a live console."
+    }
+  ]
+}

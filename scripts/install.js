@@ -75,7 +75,7 @@ function main() {
   saveClaudeConfig(cfg);
   ok(`MCP server registered in ${claudeJson} (backup: .claude.json.bak-${NAME})`);
 
-  copyDir(path.join(repo, 'skill'), skillDest);
+  copyDir(path.join(repo, 'skills', NAME), skillDest);
   ok(`Skill installed to ${skillDest}`);
 
   console.log(`\nDone. Restart Claude Code, then ask Claude something like:

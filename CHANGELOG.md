@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 (2026-11-29)
+
+Install it as a Claude Code plugin.
+
+- **Claude Code plugin**: the repo is now a plugin and its own marketplace (`.claude-plugin/`). `/plugin install antigravity-bridged --marketplace Saifi-DEV-Ux/antigravity-bridged` installs the MCP server and the skill in one step, with no cloning and no changes to `~/.claude.json`. The server registers as `plugin:antigravity-bridged:bridge`.
+- The skill moved from `skill/` to `skills/antigravity-bridged/`, the plugin layout. `install.ps1` and `install.sh` still work and copy it from there.
+- A worker that dies mid-run is reported with its reason and a pointer to its log, instead of a bare `failed`.
+- Tests check that the plugin manifest, the marketplace entry and `package.json` agree.
+- Releases: the plugin's version comes from `.claude-plugin/plugin.json`, so bump it with `package.json` to ship an update to plugin users.
+
 ## 1.2.0 (2026-11-29)
 
 A team of agents, and a live map of them at work.

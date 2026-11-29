@@ -1,0 +1,35 @@
+{
+  "name": "antigravity-bridged",
+  "displayName": "Antigravity Bridged",
+  "version": "1.3.0",
+  "description": "Claude plans, specs and reviews; a team of Google Antigravity agents writes the code. Includes the MCP server, the architect skill and a live console to watch the agents work.",
+  "author": {
+    "name": "Saifi-DEV-Ux",
+    "url": "https://github.com/Saifi-DEV-Ux"
+  },
+  "homepage": "https://github.com/Saifi-DEV-Ux/antigravity-bridged#readme",
+  "repository": "https://github.com/Saifi-DEV-Ux/antigravity-bridged",
+  "license": "MIT",
+  "keywords": [
+    "antigravity",
+    "mcp",
+    "multi-agent",
+    "ai-agents",
+    "code-review",
+    "live-console"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "network": {
+    "hosts": [
+      "127.0.0.1"
+    ]
+  },
+  "mcpServers": {
+    "bridge": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/index.js"
+      ]
+    }
+  }
+}
