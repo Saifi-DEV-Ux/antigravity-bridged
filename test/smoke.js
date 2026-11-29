@@ -238,6 +238,31 @@ async function consoleTests() {
       try { fs.unlinkSync(linkDir); } catch { try { fs.rmdirSync(linkDir); } catch { /* already gone */ } }
       fs.rmSync(realDir, { recursive: true, force: true });
     }
+
+    // A worker that dies mid-run leaves no result: Claude must still be told why.
+    const s5 = startServer({ FAKE_AGY_DELAY_MS: '60000' });
+    try {
+      await s5.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+      let r = await s5.call('antigravity_dispatch', { title: 'Killed worker', model: 'fake-model', spec: 'x', wait_seconds: 0 });
+      const id = r.text.match(/^Task (\S+):/)[1];
+      const metaFile = path.join(project, '.bridge', 'tasks', `${id}.json`);
+      let meta;
+      for (let i = 0; i < 50; i++) {
+        meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+        if (meta.worker_pid && meta.agy_pid) break;
+        await new Promise((res) => setTimeout(res, 100));
+      }
+      assert(meta.worker_pid && meta.agy_pid, 'worker and agy pids recorded');
+      for (const pid of [meta.worker_pid, meta.agy_pid]) { // the worker first, so it cannot record a result
+        if (process.platform === 'win32') require('child_process').spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+        else { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+      }
+      await new Promise((res) => setTimeout(res, 500));
+      r = await s5.call('antigravity_get_task', { task_id: id });
+      assert.match(r.text, /Status: failed/, r.text);
+      assert.match(r.text, /Error: Worker process exited without a result\. See \.bridge[\\/]runs[\\/]\S+\.run1\.log/, r.text);
+      step('a worker that dies mid-run is reported with its reason and log');
+    } finally { s5.proc.kill(); }
   }
 
   if (!live) await consoleTests();
