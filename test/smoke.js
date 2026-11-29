@@ -107,7 +107,31 @@ async function consoleTests() {
   } finally { proc.kill(); }
 }
 
+// Claude Code plugin: the manifest, the marketplace entry and package.json agree, and every
+// path they point to exists.
+function pluginTests() {
+  const root = path.join(__dirname, '..');
+  const read = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
+  const pkg = read('package.json');
+  const plugin = read('.claude-plugin/plugin.json');
+  const market = read('.claude-plugin/marketplace.json');
+  assert.equal(plugin.name, pkg.name);
+  assert.equal(plugin.version, pkg.version, 'plugin.json and package.json versions differ');
+  const entry = market.plugins.find((p) => p.name === plugin.name);
+  assert(entry, 'marketplace lists the plugin');
+  assert.equal(entry.source, './');
+  const skill = fs.readFileSync(path.join(root, 'skills', plugin.name, 'SKILL.md'), 'utf8');
+  assert.match(skill, new RegExp(`^---\\r?\\nname: ${plugin.name}\\r?\\n`));
+  const servers = Object.values(plugin.mcpServers);
+  assert.equal(servers.length, 1);
+  const entryFile = servers[0].args[0].replace('${CLAUDE_PLUGIN_ROOT}', root);
+  assert(fs.existsSync(entryFile), `${servers[0].args[0]} exists`);
+  assert(fs.existsSync(path.join(root, plugin.icon)), 'icon exists');
+  step('Claude Code plugin: manifest, marketplace, skill and server paths agree');
+}
+
 (async () => {
+  pluginTests();
   const s = startServer();
   try {
     const init = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
