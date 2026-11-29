@@ -62,6 +62,38 @@ Claude will:
 4. read the changed files and run the checks itself,
 5. approve the task, or send concrete fixes with `antigravity_followup`.
 
+## Live Console
+
+Watch Claude and Antigravity work together as it happens, and stay in control of the agent.
+
+- **Live conversation.** Claude's specs, reviews and follow-ups, and every step Antigravity takes (reading, editing, writing, running, thinking), streamed as they happen.
+- **You steer the agent.** Pick Antigravity's model (Gemini, Claude, GPT-OSS…), mode, terminal-command permission and time limit. Your choices override Claude's, and Claude is told which ones you set.
+- **Every file, one click away.** Files Antigravity writes or edits open in a viewer. Specs, follow-ups and reports open from the task.
+- **Live map.** Claude on the left; every agent at work as a card named by its role ("Front-end engineer", "Technical writer"), with its model, current step and clock; the files they touch on the right, wired to each agent that touched them. Specs, results and reviews travel between Claude and each agent; reads and edits travel between agents and files. Replay any finished task at 1×, 4× or 16×.
+- **A team of agents.** Claude can run several tasks at once, each as its own agent with its own role and model. Each run is credited only with the files it touched.
+- **Stop button**, live timers, action and token counters, a stepper for unfinished tasks, and a task list you can hide.
+- **Older history included.** Tasks from before the live feed are rebuilt from the files in `.bridge/`.
+
+It starts on its own with the first task and lives at `http://localhost:4590`. To open it yourself, run `node server/console.js`, or ask Claude to call `antigravity_console`. It listens on `127.0.0.1` only, refuses requests from other sites or host names, and only shows projects the bridge has worked in.
+
+### Inside Antigravity IDE
+
+The `extension/` folder is an extension for Antigravity IDE (and VS Code) that brings the live view into the editor:
+
+- the Live Console in a panel beside your code, opening on its own when work starts,
+- a status bar showing what Antigravity is doing right now (`⟳ Antigravity: Editing index.html`),
+- each file opening as Antigravity edits it, with the changed lines highlighted,
+- notifications when Claude sends a task, Antigravity finishes, or Claude approves or asks for fixes,
+- a live log in the Output panel (`Antigravity Bridged`).
+
+Install it (zero dependencies, builds the `.vsix` and installs it):
+
+```powershell
+node scripts/package-extension.js --install
+```
+
+Then reload the Antigravity IDE window and open the project folder Claude sends tasks for.
+
 ## Tools
 
 | Tool | What it does |
@@ -74,6 +106,7 @@ Claude will:
 | `antigravity_review` | Record a verdict: `approved` or `changes_requested`. |
 | `antigravity_cancel` | Stop a running task. |
 | `antigravity_models` | List the models available in Antigravity. |
+| `antigravity_console` | Start the Live Console if needed and return its URL. |
 
 Options for `dispatch` and `followup`:
 
@@ -95,6 +128,8 @@ Optional environment variables, set in the `env` block of the server entry in `~
 | `AGY_PATH` | Full path to `agy` if it isn't in `~/.gemini/bin` or on your `PATH` |
 | `AGY_DEFAULT_MODEL` | Model to use when Claude doesn't pick one |
 | `AGY_DEFAULT_MODE` | Default execution mode |
+| `AGB_CONSOLE_PORT` | Live Console port (default `4590`) |
+| `AGB_NO_CONSOLE` | Set to `1` to never start the console automatically |
 
 ## The `.bridge/` folder
 
@@ -106,7 +141,9 @@ Optional environment variables, set in the `env` block of the server entry in `~
 │   └── 001-login-page.json          status and run history
 ├── reports/
 │   └── 001-login-page.md            report written by Antigravity
-└── runs/                            raw output and logs (safe to delete)
+├── runs/                            raw output and logs (safe to delete)
+├── timeline.ndjson                  live feed shown in the console
+└── config.json                      agent settings you chose in the console
 ```
 
 Commit it if you want a written history of how your project was built, or add `.bridge/` to `.gitignore`.

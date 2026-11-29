@@ -82,6 +82,77 @@ function readText(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
 }
 
+// ---------- timeline (live feed read by the console) ----------
+
+function timelineFile(projectDir) { return path.join(paths(projectDir).root, 'timeline.ndjson'); }
+
+function appendTimeline(projectDir, ev) {
+  try {
+    fs.mkdirSync(paths(projectDir).root, { recursive: true });
+    fs.appendFileSync(timelineFile(projectDir), `${JSON.stringify({ ts: new Date().toISOString(), ...ev })}\n`);
+  } catch { /* the feed is best effort; never break a run over it */ }
+}
+
+const MAX_PARAM_CHARS = 600;
+function trimParams(params) {
+  if (!params || typeof params !== 'object') return undefined;
+  const out = {};
+  for (const [k, v] of Object.entries(params)) {
+    const s = typeof v === 'string' ? v : JSON.stringify(v);
+    out[k] = s && s.length > MAX_PARAM_CHARS ? `${s.slice(0, MAX_PARAM_CHARS)}…` : v;
+  }
+  return out;
+}
+
+// Turn one `agy --output-format stream-json` line into a compact timeline event.
+function streamToTimeline(e) {
+  if (e.event === 'init') {
+    return { kind: 'init', conversation_id: e.conversation_id, permission_mode: e.init?.permission_mode };
+  }
+  if (e.event === 'step_update') {
+    const s = e.step_update || {};
+    const base = { step: s.step_index, state: s.state, duration: s.duration_seconds, usage: s.usage };
+    if (s.step_type === 'user_input') return null;
+    if (s.step_type === 'agent_response') {
+      return s.text_delta ? { kind: 'text', ...base, text: s.text_delta } : { kind: 'thinking', ...base };
+    }
+    if (s.step_type === 'tool') {
+      return { kind: 'tool', ...base, tool: s.tool_name || s.tool_info?.name, params: trimParams(s.tool_info?.parameters) };
+    }
+    return { kind: 'step', ...base, step_type: s.step_type };
+  }
+  if (e.event === 'result') {
+    const r = e.result || {};
+    return {
+      kind: 'result', status: r.status, response: r.response, usage: r.usage,
+      duration: r.duration_seconds, denied: r.denied_actions, error: r.error,
+    };
+  }
+  return { kind: 'raw', event: e.event };
+}
+
+// ---------- per-project agent settings (set by the user in the console) ----------
+
+const MODES = ['accept-edits', 'auto', 'plan'];
+
+function configFile(projectDir) { return path.join(paths(projectDir).root, 'config.json'); }
+
+function readConfig(projectDir) { return readJson(configFile(projectDir), {}) || {}; }
+
+function writeConfig(projectDir, input) {
+  const cfg = {};
+  if (typeof input.model === 'string' && /^[\w.:-]{1,80}$/.test(input.model)) cfg.model = input.model;
+  if (MODES.includes(input.mode)) cfg.mode = input.mode;
+  if (typeof input.allow_commands === 'boolean') cfg.allow_commands = input.allow_commands;
+  const t = Number(input.timeout_minutes);
+  if (Number.isFinite(t) && t >= 1) cfg.timeout_minutes = Math.min(Math.round(t), 240);
+  cfg.updated_at = new Date().toISOString();
+  ensureDirs(projectDir);
+  writeJson(configFile(projectDir), cfg);
+  appendTimeline(projectDir, { actor: 'user', kind: 'config', config: cfg });
+  return cfg;
+}
+
 // ---------- tasks ----------
 
 function slugify(s) {
@@ -135,11 +206,13 @@ function isAlive(pid) {
 
 // ---------- prompts ----------
 
-function firstPrompt(taskId) {
+function firstPrompt(taskId, agent) {
   const spec = `${BRIDGE_DIR}/tasks/${taskId}.md`;
   const report = `${BRIDGE_DIR}/reports/${taskId}.md`;
   return [
-    'You are the implementation engineer on this project. The architect has written a task spec for you.',
+    agent
+      ? `You are the ${agent} on this project's engineering team. The architect has written a task spec for you. Other agents may be working on other files at the same time: stay within your task's files.`
+      : 'You are the implementation engineer on this project. The architect has written a task spec for you.',
     `1. Read the full spec at \`${spec}\` before doing anything else.`,
     '2. Implement it exactly, in this project. Stay inside its scope; do not refactor unrelated code.',
     '3. If it lists acceptance checks (tests, build, lint), run them and fix failures before finishing.',
@@ -225,7 +298,7 @@ async function runWorker(projectDir, taskId, runN) {
     return finish({ status: 'failed', error: e.message, duration_seconds: 0 });
   }
 
-  const args = ['-p', run.prompt, '--output-format', 'json', '--print-timeout', `${run.timeout_minutes * 60}s`];
+  const args = ['-p', run.prompt, '--output-format', 'stream-json', '--print-timeout', `${run.timeout_minutes * 60}s`];
   if (run.model) args.push('--model', run.model);
   if (run.mode) args.push('--mode', run.mode);
   if (run.skip_permissions) args.push('--dangerously-skip-permissions');
@@ -240,34 +313,95 @@ async function runWorker(projectDir, taskId, runN) {
   const child = spawn(cmd, cmdArgs, { cwd: projectDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const m0 = readJson(p.meta); m0.agy_pid = child.pid; writeJson(p.meta, m0);
 
+  const tl = { actor: 'antigravity', task: taskId, run: runN };
+  appendTimeline(projectDir, { ...tl, kind: 'run_start', model: run.model || 'default', agent: meta.agent, mode: run.mode, allow_commands: run.skip_permissions });
+
+  // Files this agent itself wrote or edited. With several agents in one folder, the
+  // before/after diff also catches the others' files, so changes are narrowed to these.
+  const touched = new Set();
+  let streamed = false;
+  // The agent may report a file by its real path while the project was opened through
+  // a symlink or junction (macOS: /var -> /private/var), or the other way round, so
+  // match against both forms of the project root.
+  let realRoot = projectDir;
+  try { realRoot = fs.realpathSync(projectDir); } catch { /* keep as is */ }
+  const toRel = (abs) => {
+    for (const root of [projectDir, realRoot]) {
+      const r = path.relative(root, abs);
+      if (r && !r.startsWith('..') && !path.isAbsolute(r)) return r.split(path.sep).join('/');
+    }
+    return null;
+  };
+  const noteTool = (ev) => {
+    if (ev.kind !== 'tool' || !ev.params) return;
+    if (!/write|edit|replace|create|sed_file/.test(ev.tool || '')) return;
+    const raw = ev.params.Path || ev.params.AbsolutePath || ev.params.TargetFile || ev.params.File || ev.params.FilePath;
+    if (typeof raw !== 'string') return;
+    const abs = path.resolve(projectDir, raw.replace(/…$/, ''));
+    let rel = toRel(abs);
+    if (!rel) { try { rel = toRel(fs.realpathSync(abs)); } catch { /* file gone */ } }
+    if (rel) touched.add(rel);
+  };
+
+  // Stream events line by line: each one goes to the live timeline as it arrives.
   let stdout = '';
-  child.stdout.on('data', (d) => { stdout += d; });
-  child.stderr.on('data', (d) => { fs.writeSync(log, d); });
+  let pending = '';
+  let parsed = null;
+  const onLine = (line) => {
+    const t = line.trim();
+    if (!t.startsWith('{')) return;
+    let e; try { e = JSON.parse(t); } catch { return; }
+    if (e.event) {
+      streamed = true;
+      if (e.event === 'result') parsed = e.result;
+      const ev = streamToTimeline(e);
+      if (ev) { noteTool({ ...ev, params: e.step_update?.tool_info?.parameters }); appendTimeline(projectDir, { ...tl, ...ev }); }
+    } else if (e.status) {
+      parsed = e; // plain `--output-format json` result (older agy builds, test stand-in)
+    }
+  };
+  child.stdout.on('data', (d) => {
+    stdout += d; pending += d;
+    let i;
+    while ((i = pending.indexOf('\n')) >= 0) { onLine(pending.slice(0, i)); pending = pending.slice(i + 1); }
+  });
+  child.stderr.on('data', (d) => {
+    fs.writeSync(log, d);
+    appendTimeline(projectDir, { ...tl, kind: 'stderr', text: String(d).slice(0, 2000) });
+  });
 
   const code = await new Promise((resolve) => {
     child.on('error', (e) => { fs.writeSync(log, `spawn error: ${e.message}\n`); resolve(-1); });
     child.on('close', resolve);
   });
+  if (pending) onLine(pending);
   fs.writeSync(log, `\n[exit ${code}]\nSTDOUT:\n${stdout}\n`);
   fs.closeSync(log);
 
-  let parsed = null;
-  const jsonLine = stdout.trim().split(/\r?\n/).reverse().find((l) => l.trim().startsWith('{'));
-  if (jsonLine) { try { parsed = JSON.parse(jsonLine); } catch { /* not json */ } }
-
-  const changes = diffSnapshots(before, snapshot(projectDir));
+  let changes = diffSnapshots(before, snapshot(projectDir));
+  if (streamed) {
+    const mine = (f) => touched.has(f) || f.startsWith(`${BRIDGE_DIR}/`);
+    changes = { added: changes.added.filter(mine), modified: changes.modified.filter(mine), deleted: changes.deleted.filter(mine) };
+  }
   const ok = parsed && String(parsed.status).toUpperCase() === 'SUCCESS';
   const cancelled = readJson(p.meta)?.cancel_requested;
+  const status = cancelled ? 'cancelled' : ok ? 'done' : 'failed';
+  const error = ok ? undefined : (parsed?.error || `agy exited with code ${code}; see ${path.relative(projectDir, logFile)}`);
   finish({
-    status: cancelled ? 'cancelled' : ok ? 'done' : 'failed',
+    status,
     exit_code: code,
     agy_status: parsed?.status ?? null,
     conversation_id: parsed?.conversation_id ?? run.conversation_id ?? null,
     response: parsed?.response ?? (parsed ? null : stdout.slice(-4000)),
     usage: parsed?.usage ?? null,
+    denied_actions: parsed?.denied_actions ?? undefined,
     duration_seconds: Math.round((Date.now() - started) / 1000),
     changes,
-    error: ok ? undefined : (parsed?.error || `agy exited with code ${code}; see ${path.relative(projectDir, logFile)}`),
+    error,
+  });
+  appendTimeline(projectDir, {
+    ...tl, kind: 'run_end', status, changes, error,
+    duration: Math.round((Date.now() - started) / 1000), denied: parsed?.denied_actions,
   });
 }
 
@@ -283,13 +417,23 @@ function startRun(projectDir, taskId, opts, kind) {
     fs.writeFileSync(path.join(p.tasks, `${taskId}.followup-${n}.md`),
       `# Follow-up ${n} for ${taskId}\n\n${opts.message.trim()}\n`);
   }
+  // Settings the user chose in the console win over what Claude asked for.
+  // The model is always explicit: user setting, Claude's choice, the env default,
+  // or (for a follow-up) the model the task already ran with.
+  const cfg = readConfig(projectDir);
+  const lastModel = [...meta.runs].reverse().find((r) => r.model)?.model;
+  const model = cfg.model || opts.model || process.env.AGY_DEFAULT_MODEL || (kind === 'followup' ? lastModel : undefined);
+  if (!model) {
+    throw new Error('A model is required. Pass `model` with an id from antigravity_models (for example gemini-4-neon-high for code, gemini-3.8-flash-medium for docs), or let the user pick one in the Live Console.');
+  }
   const run = {
     n, kind,
-    prompt: kind === 'followup' ? followupPrompt(taskId, n) : firstPrompt(taskId),
-    model: opts.model || process.env.AGY_DEFAULT_MODEL || undefined,
-    mode: opts.mode || process.env.AGY_DEFAULT_MODE || 'accept-edits',
-    skip_permissions: Boolean(opts.skip_permissions),
-    timeout_minutes: Math.min(Math.max(Number(opts.timeout_minutes) || DEFAULT_TIMEOUT_MIN, 1), 240),
+    prompt: kind === 'followup' ? followupPrompt(taskId, n) : firstPrompt(taskId, meta.agent),
+    model,
+    mode: cfg.mode || opts.mode || process.env.AGY_DEFAULT_MODE || 'accept-edits',
+    skip_permissions: typeof cfg.allow_commands === 'boolean' ? cfg.allow_commands : Boolean(opts.skip_permissions),
+    timeout_minutes: Math.min(Math.max(Number(cfg.timeout_minutes || opts.timeout_minutes) || DEFAULT_TIMEOUT_MIN, 1), 240),
+    settings_from: Object.keys(cfg).some((k) => k !== 'updated_at') ? 'user' : 'claude',
     conversation_id: kind === 'followup' ? meta.conversation_id : undefined,
     status: 'running',
     started_at: new Date().toISOString(),
@@ -315,11 +459,18 @@ function dispatch(opts) {
   const projectDir = resolveProject(opts.project_dir);
   if (!opts.title || !opts.spec) throw new Error('title and spec are required');
   ensureDirs(projectDir);
+  // Check the model before writing anything, so a refused dispatch leaves no half-made task.
+  if (!readConfig(projectDir).model && !opts.model && !process.env.AGY_DEFAULT_MODEL) {
+    throw new Error('A model is required. Pass `model` with an id from antigravity_models (for example gemini-4-neon-high for code, gemini-3.8-flash-medium for docs), or let the user pick one in the Live Console.');
+  }
   const taskId = nextTaskId(projectDir, opts.title);
   const p = paths(projectDir, taskId);
   const now = new Date().toISOString();
+  const agent = typeof opts.agent === 'string' && opts.agent.trim() ? opts.agent.trim().slice(0, 40) : undefined;
   fs.writeFileSync(p.spec, `# ${opts.title}\n\n${opts.spec.trim()}\n`);
-  writeJson(p.meta, { id: taskId, title: opts.title, status: 'created', created_at: now, updated_at: now, runs: [] });
+  writeJson(p.meta, { id: taskId, title: opts.title, agent, status: 'created', created_at: now, updated_at: now, runs: [] });
+  registerProject(projectDir);
+  appendTimeline(projectDir, { actor: 'claude', kind: 'spec', task: taskId, title: opts.title, agent, text: opts.spec.trim() });
   const n = startRun(projectDir, taskId, opts, 'initial');
   return { projectDir, taskId, run: n };
 }
@@ -330,6 +481,11 @@ function followup(opts) {
   const taskId = resolveTaskId(projectDir, String(opts.task_id));
   const meta = loadMeta(projectDir, taskId);
   if (meta.status === 'running') throw new Error(`Task ${taskId} is still running; wait for it or cancel it first.`);
+  if (!meta.conversation_id) {
+    throw new Error(`Task ${taskId} has no Antigravity conversation to continue (its first run never succeeded). Dispatch a new task instead.`);
+  }
+  registerProject(projectDir);
+  appendTimeline(projectDir, { actor: 'claude', kind: 'followup', task: taskId, text: String(opts.message).trim() });
   const n = startRun(projectDir, taskId, opts, 'followup');
   return { projectDir, taskId, run: n };
 }
@@ -349,7 +505,7 @@ function taskView(projectDir, taskId, { full = true } = {}) {
   const last = meta.runs[meta.runs.length - 1];
   const result = last ? readJson(path.join(p.runs, `${taskId}.run${last.n}.json`)) : null;
   const view = {
-    task_id: taskId, title: meta.title, status: meta.status,
+    task_id: taskId, title: meta.title, agent: meta.agent || null, status: meta.status,
     conversation_id: meta.conversation_id || null,
     runs: meta.runs.map((r) => ({
       n: r.n, kind: r.kind, status: r.status, model: r.model || 'default', mode: r.mode,
@@ -357,7 +513,7 @@ function taskView(projectDir, taskId, { full = true } = {}) {
     })),
     last_run: result ? {
       status: result.status, response: result.response, error: result.error,
-      changes: result.changes, usage: result.usage,
+      changes: result.changes, usage: result.usage, denied_actions: result.denied_actions,
     } : null,
     files: {
       spec: path.relative(projectDir, p.spec),
@@ -376,12 +532,13 @@ function listTasks(projectDir) {
   });
 }
 
-function cancel(projectDir, taskId) {
+function cancel(projectDir, taskId, by = 'claude') {
   const p = paths(projectDir, taskId);
   const meta = loadMeta(projectDir, taskId);
   if (meta.status !== 'running') return `Task ${taskId} is not running (status: ${meta.status}).`;
   meta.cancel_requested = true;
   writeJson(p.meta, meta);
+  appendTimeline(projectDir, { actor: by, kind: 'cancel', task: taskId });
   for (const pid of [meta.agy_pid, meta.worker_pid].filter(Boolean)) {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
     else { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
@@ -405,7 +562,29 @@ function setStatus(projectDir, taskId, status, note) {
   if (note) (meta.notes ||= []).push({ at: new Date().toISOString(), status, note });
   meta.updated_at = new Date().toISOString();
   writeJson(p.meta, meta);
+  appendTimeline(projectDir, { actor: 'claude', kind: 'review', task: taskId, verdict: status, text: note || '' });
   return meta;
+}
+
+// ---------- project registry (lets the console list every bridged project) ----------
+
+function registryFile() {
+  return process.env.AGB_REGISTRY || path.join(os.homedir(), '.antigravity-bridged', 'projects.json');
+}
+
+function listProjects() {
+  const list = readJson(registryFile(), []);
+  return (Array.isArray(list) ? list : []).filter((x) => x && x.dir && fs.existsSync(path.join(x.dir, BRIDGE_DIR)));
+}
+
+function registerProject(projectDir) {
+  try {
+    const file = registryFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const list = (readJson(file, []) || []).filter((x) => x && x.dir && path.resolve(x.dir) !== projectDir);
+    list.unshift({ dir: projectDir, name: path.basename(projectDir), last_used: new Date().toISOString() });
+    writeJson(file, list.slice(0, 50));
+  } catch { /* registry is a convenience */ }
 }
 
 function listModels() {
@@ -418,4 +597,6 @@ function listModels() {
 module.exports = {
   resolveProject, resolveTaskId, dispatch, followup, waitFor, taskView, listTasks,
   cancel, setStatus, listModels, runWorker, findAgy,
+  paths, readJson, readText, loadMeta, listTaskIds, timelineFile, appendTimeline,
+  readConfig, writeConfig, listProjects, registerProject, streamToTimeline, BRIDGE_DIR, SKIP_DIRS,
 };

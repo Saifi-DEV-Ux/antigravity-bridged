@@ -1,0 +1,46 @@
+{
+  "name": "antigravity-bridged",
+  "displayName": "Antigravity Bridged",
+  "description": "Watch Claude and Antigravity build your project live, inside the editor: live console panel, status bar, files that open as they are edited, and changes highlighted.",
+  "version": "1.2.0",
+  "publisher": "saifi-dev-ux",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Saifi-DEV-Ux/antigravity-bridged.git" },
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other", "AI"],
+  "keywords": ["claude", "antigravity", "agents", "mcp", "live"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [
+      { "command": "antigravityBridged.openConsole", "title": "Open Live Console", "category": "Antigravity Bridged", "icon": "$(broadcast)" },
+      { "command": "antigravityBridged.toggleFollow", "title": "Toggle Follow Edits", "category": "Antigravity Bridged" },
+      { "command": "antigravityBridged.showLog", "title": "Show Live Log", "category": "Antigravity Bridged" }
+    ],
+    "configuration": {
+      "title": "Antigravity Bridged",
+      "properties": {
+        "antigravityBridged.followEdits": {
+          "type": "boolean", "default": true,
+          "description": "Open each file as Antigravity edits it and highlight the lines it changed."
+        },
+        "antigravityBridged.autoOpenConsole": {
+          "type": "boolean", "default": true,
+          "description": "Open the Live Console beside the editor when Claude sends a task or Antigravity starts working."
+        },
+        "antigravityBridged.notifications": {
+          "type": "boolean", "default": true,
+          "description": "Show a notification when a task starts, finishes, is approved or needs changes."
+        },
+        "antigravityBridged.consolePort": {
+          "type": "number", "default": 4590,
+          "description": "Port of the Live Console (AGB_CONSOLE_PORT on the bridge)."
+        },
+        "antigravityBridged.serverPath": {
+          "type": "string", "default": "",
+          "description": "Path to the bridge's server/console.js. Leave empty to find it from Claude Code's MCP settings."
+        }
+      }
+    }
+  }
+}
