@@ -1,0 +1,421 @@
+'use strict';
+// Core of the Antigravity Bridged: task store (.bridge/ in each project) and the
+// worker that drives the Antigravity CLI (agy) headlessly.
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { spawn, spawnSync } = require('child_process');
+
+const BRIDGE_DIR = '.bridge';
+const SKIP_DIRS = new Set([
+  '.git', 'node_modules', BRIDGE_DIR, 'dist', 'build', '.next', '.nuxt', 'out',
+  '__pycache__', '.venv', 'venv', 'target', '.gradle', '.idea', '.vscode', 'coverage',
+]);
+const MAX_SNAPSHOT_FILES = 50000;
+
+// ---------- paths ----------
+
+function findAgy() {
+  if (process.env.AGY_PATH && fs.existsSync(process.env.AGY_PATH)) return process.env.AGY_PATH;
+  const exe = process.platform === 'win32' ? 'agy.exe' : 'agy';
+  const home = path.join(os.homedir(), '.gemini', 'bin', exe);
+  if (fs.existsSync(home)) return home;
+  const which = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['agy'], { encoding: 'utf8' });
+  const first = (which.stdout || '').split(/\r?\n/).find(Boolean);
+  if (first && fs.existsSync(first.trim())) return first.trim();
+  throw new Error('Antigravity CLI (agy) not found. Install Antigravity, or set AGY_PATH to agy.exe.');
+}
+
+function paths(projectDir, taskId) {
+  const root = path.join(projectDir, BRIDGE_DIR);
+  const p = {
+    root,
+    tasks: path.join(root, 'tasks'),
+    reports: path.join(root, 'reports'),
+    runs: path.join(root, 'runs'),
+  };
+  if (taskId) {
+    p.spec = path.join(p.tasks, `${taskId}.md`);
+    p.meta = path.join(p.tasks, `${taskId}.json`);
+    p.report = path.join(p.reports, `${taskId}.md`);
+  }
+  return p;
+}
+
+function ensureDirs(projectDir) {
+  const p = paths(projectDir);
+  for (const d of [p.root, p.tasks, p.reports, p.runs]) fs.mkdirSync(d, { recursive: true });
+  const readme = path.join(p.root, 'README.md');
+  if (!fs.existsSync(readme)) {
+    fs.writeFileSync(readme,
+      '# .bridge\n\nWritten by Antigravity Bridged.\n\n' +
+      '- `tasks/NNN-*.md`: specs written by the architect (Claude)\n' +
+      '- `tasks/NNN-*.json`: task status and run history\n' +
+      '- `reports/NNN-*.md`: reports written by the implementer (Antigravity)\n' +
+      '- `runs/`: raw run output and logs (safe to delete)\n');
+  }
+  return p;
+}
+
+function resolveProject(projectDir) {
+  const dir = path.resolve(projectDir || process.cwd());
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+    throw new Error(`project_dir does not exist or is not a folder: ${dir}`);
+  }
+  return dir;
+}
+
+// ---------- json helpers ----------
+
+function readJson(file, fallback = null) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+
+function writeJson(file, data) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, file);
+}
+
+function readText(file) {
+  try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
+}
+
+// ---------- tasks ----------
+
+function slugify(s) {
+  return String(s).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '')
+    .trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 40) || 'task';
+}
+
+function listTaskIds(projectDir) {
+  const dir = paths(projectDir).tasks;
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => /^\d{3,}-.*\.json$/.test(f))
+    .map((f) => f.replace(/\.json$/, '')).sort();
+}
+
+function nextTaskId(projectDir, title) {
+  const ids = listTaskIds(projectDir);
+  const max = ids.reduce((m, id) => Math.max(m, parseInt(id, 10) || 0), 0);
+  return `${String(max + 1).padStart(3, '0')}-${slugify(title)}`;
+}
+
+function resolveTaskId(projectDir, taskId) {
+  const ids = listTaskIds(projectDir);
+  if (ids.includes(taskId)) return taskId;
+  // Allow "3", "003" or a prefix.
+  const n = parseInt(taskId, 10);
+  const match = ids.filter((id) => (Number.isFinite(n) && parseInt(id, 10) === n) || id.startsWith(taskId));
+  if (match.length === 1) return match[0];
+  if (match.length > 1) throw new Error(`Ambiguous task_id "${taskId}": ${match.join(', ')}`);
+  throw new Error(`Unknown task_id "${taskId}" in ${projectDir}`);
+}
+
+function loadMeta(projectDir, taskId) {
+  const meta = readJson(paths(projectDir, taskId).meta);
+  if (!meta) throw new Error(`Task metadata missing for ${taskId}`);
+  // A run whose worker died without finishing is marked failed.
+  if (meta.status === 'running' && meta.worker_pid && !isAlive(meta.worker_pid)) {
+    const run = meta.runs[meta.runs.length - 1];
+    const result = run && readJson(path.join(paths(projectDir).runs, `${taskId}.run${run.n}.json`));
+    if (!result) {
+      meta.status = 'failed';
+      if (run) { run.status = 'failed'; run.error = 'Worker process exited without a result.'; }
+      writeJson(paths(projectDir, taskId).meta, meta);
+    }
+  }
+  return meta;
+}
+
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+// ---------- prompts ----------
+
+function firstPrompt(taskId) {
+  const spec = `${BRIDGE_DIR}/tasks/${taskId}.md`;
+  const report = `${BRIDGE_DIR}/reports/${taskId}.md`;
+  return [
+    'You are the implementation engineer on this project. The architect has written a task spec for you.',
+    `1. Read the full spec at \`${spec}\` before doing anything else.`,
+    '2. Implement it exactly, in this project. Stay inside its scope; do not refactor unrelated code.',
+    '3. If it lists acceptance checks (tests, build, lint), run them and fix failures before finishing.',
+    '4. If something is ambiguous, choose the simplest reasonable option and record it as an assumption.',
+    `5. Never edit files inside \`${BRIDGE_DIR}/tasks/\`.`,
+    `6. When done, write a report to \`${report}\` with these sections:`,
+    '   ## Summary, ## Files changed, ## Commands run and results, ## Assumptions and deviations, ## Open questions',
+    '7. Finish with a short plain-text summary of what you did.',
+  ].join('\n');
+}
+
+function followupPrompt(taskId, n) {
+  const spec = `${BRIDGE_DIR}/tasks/${taskId}.md`;
+  const fu = `${BRIDGE_DIR}/tasks/${taskId}.followup-${n}.md`;
+  const report = `${BRIDGE_DIR}/reports/${taskId}.md`;
+  return [
+    `The architect reviewed your work on task ${taskId} and sent follow-up instructions.`,
+    `1. Read \`${fu}\` (the original spec is still at \`${spec}\`).`,
+    '2. Apply the follow-up exactly, then rerun the relevant checks.',
+    `3. Append a section "## Follow-up ${n}" to \`${report}\` covering what changed, commands run, and open questions.`,
+    '4. Finish with a short plain-text summary.',
+  ].join('\n');
+}
+
+// ---------- snapshot / diff ----------
+
+function snapshot(root) {
+  const out = new Map();
+  const stack = [root];
+  while (stack.length && out.size < MAX_SNAPSHOT_FILES) {
+    const dir = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) stack.push(full); continue; }
+      if (!e.isFile()) continue;
+      try {
+        const st = fs.statSync(full);
+        out.set(path.relative(root, full).split(path.sep).join('/'), `${st.size}:${st.mtimeMs}`);
+      } catch { /* vanished */ }
+    }
+  }
+  return out;
+}
+
+function diffSnapshots(before, after) {
+  const added = [], modified = [], deleted = [];
+  for (const [f, sig] of after) {
+    if (!before.has(f)) added.push(f);
+    else if (before.get(f) !== sig) modified.push(f);
+  }
+  for (const f of before.keys()) if (!after.has(f)) deleted.push(f);
+  return { added: added.sort(), modified: modified.sort(), deleted: deleted.sort() };
+}
+
+// ---------- worker (runs detached, one per run) ----------
+
+async function runWorker(projectDir, taskId, runN) {
+  const p = paths(projectDir, taskId);
+  const resultFile = path.join(p.runs, `${taskId}.run${runN}.json`);
+  const logFile = path.join(p.runs, `${taskId}.run${runN}.log`);
+  const meta = readJson(p.meta);
+  const run = meta.runs.find((r) => r.n === runN);
+  const started = Date.now();
+  const finish = (result) => {
+    writeJson(resultFile, result);
+    const m = readJson(p.meta);
+    const r = m.runs.find((x) => x.n === runN);
+    Object.assign(r, {
+      status: result.status, finished_at: new Date().toISOString(),
+      duration_seconds: result.duration_seconds, changes: result.changes, error: result.error || undefined,
+    });
+    m.status = result.status === 'done' ? 'awaiting_review' : result.status;
+    if (result.conversation_id) m.conversation_id = result.conversation_id;
+    delete m.worker_pid; delete m.agy_pid;
+    m.updated_at = new Date().toISOString();
+    writeJson(p.meta, m);
+  };
+
+  let agy;
+  try { agy = findAgy(); } catch (e) {
+    return finish({ status: 'failed', error: e.message, duration_seconds: 0 });
+  }
+
+  const args = ['-p', run.prompt, '--output-format', 'json', '--print-timeout', `${run.timeout_minutes * 60}s`];
+  if (run.model) args.push('--model', run.model);
+  if (run.mode) args.push('--mode', run.mode);
+  if (run.skip_permissions) args.push('--dangerously-skip-permissions');
+  if (run.conversation_id) args.push('--conversation', run.conversation_id);
+
+  const before = snapshot(projectDir);
+  const log = fs.openSync(logFile, 'a');
+  fs.writeSync(log, `[${new Date().toISOString()}] ${agy} ${args.map((a) => JSON.stringify(a)).join(' ')}\n`);
+
+  // AGY_PATH may point at a .js file (used by the test suite's fake agy).
+  const [cmd, cmdArgs] = agy.endsWith('.js') ? [process.execPath, [agy, ...args]] : [agy, args];
+  const child = spawn(cmd, cmdArgs, { cwd: projectDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const m0 = readJson(p.meta); m0.agy_pid = child.pid; writeJson(p.meta, m0);
+
+  let stdout = '';
+  child.stdout.on('data', (d) => { stdout += d; });
+  child.stderr.on('data', (d) => { fs.writeSync(log, d); });
+
+  const code = await new Promise((resolve) => {
+    child.on('error', (e) => { fs.writeSync(log, `spawn error: ${e.message}\n`); resolve(-1); });
+    child.on('close', resolve);
+  });
+  fs.writeSync(log, `\n[exit ${code}]\nSTDOUT:\n${stdout}\n`);
+  fs.closeSync(log);
+
+  let parsed = null;
+  const jsonLine = stdout.trim().split(/\r?\n/).reverse().find((l) => l.trim().startsWith('{'));
+  if (jsonLine) { try { parsed = JSON.parse(jsonLine); } catch { /* not json */ } }
+
+  const changes = diffSnapshots(before, snapshot(projectDir));
+  const ok = parsed && String(parsed.status).toUpperCase() === 'SUCCESS';
+  const cancelled = readJson(p.meta)?.cancel_requested;
+  finish({
+    status: cancelled ? 'cancelled' : ok ? 'done' : 'failed',
+    exit_code: code,
+    agy_status: parsed?.status ?? null,
+    conversation_id: parsed?.conversation_id ?? run.conversation_id ?? null,
+    response: parsed?.response ?? (parsed ? null : stdout.slice(-4000)),
+    usage: parsed?.usage ?? null,
+    duration_seconds: Math.round((Date.now() - started) / 1000),
+    changes,
+    error: ok ? undefined : (parsed?.error || `agy exited with code ${code}; see ${path.relative(projectDir, logFile)}`),
+  });
+}
+
+// ---------- public operations ----------
+
+const DEFAULT_TIMEOUT_MIN = 30;
+
+function startRun(projectDir, taskId, opts, kind) {
+  const p = paths(projectDir, taskId);
+  const meta = readJson(p.meta);
+  const n = meta.runs.length + 1;
+  if (kind === 'followup') {
+    fs.writeFileSync(path.join(p.tasks, `${taskId}.followup-${n}.md`),
+      `# Follow-up ${n} for ${taskId}\n\n${opts.message.trim()}\n`);
+  }
+  const run = {
+    n, kind,
+    prompt: kind === 'followup' ? followupPrompt(taskId, n) : firstPrompt(taskId),
+    model: opts.model || process.env.AGY_DEFAULT_MODEL || undefined,
+    mode: opts.mode || process.env.AGY_DEFAULT_MODE || 'accept-edits',
+    skip_permissions: Boolean(opts.skip_permissions),
+    timeout_minutes: Math.min(Math.max(Number(opts.timeout_minutes) || DEFAULT_TIMEOUT_MIN, 1), 240),
+    conversation_id: kind === 'followup' ? meta.conversation_id : undefined,
+    status: 'running',
+    started_at: new Date().toISOString(),
+  };
+  if (kind === 'followup' && !run.conversation_id) {
+    throw new Error(`Task ${taskId} has no Antigravity conversation to continue (its first run never succeeded). Dispatch a new task instead.`);
+  }
+  meta.runs.push(run);
+  meta.status = 'running';
+  delete meta.cancel_requested;
+  meta.updated_at = run.started_at;
+
+  const worker = spawn(process.execPath, [path.join(__dirname, 'index.js'), '--worker', projectDir, taskId, String(n)], {
+    detached: true, windowsHide: true, stdio: 'ignore',
+  });
+  worker.unref();
+  meta.worker_pid = worker.pid;
+  writeJson(p.meta, meta);
+  return n;
+}
+
+function dispatch(opts) {
+  const projectDir = resolveProject(opts.project_dir);
+  if (!opts.title || !opts.spec) throw new Error('title and spec are required');
+  ensureDirs(projectDir);
+  const taskId = nextTaskId(projectDir, opts.title);
+  const p = paths(projectDir, taskId);
+  const now = new Date().toISOString();
+  fs.writeFileSync(p.spec, `# ${opts.title}\n\n${opts.spec.trim()}\n`);
+  writeJson(p.meta, { id: taskId, title: opts.title, status: 'created', created_at: now, updated_at: now, runs: [] });
+  const n = startRun(projectDir, taskId, opts, 'initial');
+  return { projectDir, taskId, run: n };
+}
+
+function followup(opts) {
+  const projectDir = resolveProject(opts.project_dir);
+  if (!opts.message) throw new Error('message is required');
+  const taskId = resolveTaskId(projectDir, String(opts.task_id));
+  const meta = loadMeta(projectDir, taskId);
+  if (meta.status === 'running') throw new Error(`Task ${taskId} is still running; wait for it or cancel it first.`);
+  const n = startRun(projectDir, taskId, opts, 'followup');
+  return { projectDir, taskId, run: n };
+}
+
+async function waitFor(projectDir, taskId, waitSeconds) {
+  const deadline = Date.now() + Math.max(0, waitSeconds) * 1000;
+  for (;;) {
+    const meta = loadMeta(projectDir, taskId);
+    if (meta.status !== 'running' || Date.now() >= deadline) return meta;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+
+function taskView(projectDir, taskId, { full = true } = {}) {
+  const p = paths(projectDir, taskId);
+  const meta = loadMeta(projectDir, taskId);
+  const last = meta.runs[meta.runs.length - 1];
+  const result = last ? readJson(path.join(p.runs, `${taskId}.run${last.n}.json`)) : null;
+  const view = {
+    task_id: taskId, title: meta.title, status: meta.status,
+    conversation_id: meta.conversation_id || null,
+    runs: meta.runs.map((r) => ({
+      n: r.n, kind: r.kind, status: r.status, model: r.model || 'default', mode: r.mode,
+      started_at: r.started_at, duration_seconds: r.duration_seconds, error: r.error,
+    })),
+    last_run: result ? {
+      status: result.status, response: result.response, error: result.error,
+      changes: result.changes, usage: result.usage,
+    } : null,
+    files: {
+      spec: path.relative(projectDir, p.spec),
+      report: fs.existsSync(p.report) ? path.relative(projectDir, p.report) : null,
+    },
+  };
+  if (full) view.report = readText(p.report);
+  return view;
+}
+
+function listTasks(projectDir) {
+  projectDir = resolveProject(projectDir);
+  return listTaskIds(projectDir).map((id) => {
+    const m = loadMeta(projectDir, id);
+    return { task_id: id, title: m.title, status: m.status, runs: m.runs.length, updated_at: m.updated_at };
+  });
+}
+
+function cancel(projectDir, taskId) {
+  const p = paths(projectDir, taskId);
+  const meta = loadMeta(projectDir, taskId);
+  if (meta.status !== 'running') return `Task ${taskId} is not running (status: ${meta.status}).`;
+  meta.cancel_requested = true;
+  writeJson(p.meta, meta);
+  for (const pid of [meta.agy_pid, meta.worker_pid].filter(Boolean)) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+    else { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
+  }
+  // If the worker was killed before it could record the result, record it here.
+  const m = readJson(p.meta);
+  if (m.status === 'running' && !isAlive(m.worker_pid)) {
+    m.status = 'cancelled';
+    const r = m.runs[m.runs.length - 1]; if (r) r.status = 'cancelled';
+    delete m.worker_pid; delete m.agy_pid;
+    writeJson(p.meta, m);
+  }
+  return `Cancel sent to task ${taskId}.`;
+}
+
+function setStatus(projectDir, taskId, status, note) {
+  const p = paths(projectDir, taskId);
+  const meta = loadMeta(projectDir, taskId);
+  if (meta.status === 'running') throw new Error(`Task ${taskId} is running; cancel it first.`);
+  meta.status = status;
+  if (note) (meta.notes ||= []).push({ at: new Date().toISOString(), status, note });
+  meta.updated_at = new Date().toISOString();
+  writeJson(p.meta, meta);
+  return meta;
+}
+
+function listModels() {
+  const agy = findAgy();
+  const [cmd, args] = agy.endsWith('.js') ? [process.execPath, [agy, 'models']] : [agy, ['models']];
+  const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+  return (r.stdout || r.stderr || '').trim();
+}
+
+module.exports = {
+  resolveProject, resolveTaskId, dispatch, followup, waitFor, taskView, listTasks,
+  cancel, setStatus, listModels, runWorker, findAgy,
+};

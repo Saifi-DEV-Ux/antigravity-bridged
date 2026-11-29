@@ -1,0 +1,56 @@
+---
+name: antigravity-bridged
+description: Work as the architect while Antigravity writes the code. Use when the user asks to have Antigravity implement something, says "send it to Antigravity", "let Antigravity code it", "you're the brain", or when the antigravity_* MCP tools are available and the user wants the Claude-plans / Antigravity-codes workflow.
+---
+
+# Antigravity Bridged: Claude is the architect
+
+You plan, specify and review. Antigravity (driven headlessly through the `antigravity_*` MCP tools) writes the code. Don't write the implementation yourself unless the user asks, or the fix is a trivial one-liner and sending it would cost more than doing it.
+
+## Workflow
+
+1. **Understand.** Read the relevant code and ask the user only about decisions that are really theirs to make.
+2. **Plan.** Break the work into tasks small enough to review in one sitting (roughly one feature or one module per task). Order them so each builds on reviewed work.
+3. **Specify.** Write one spec per task using the template below, then call `antigravity_dispatch` with `project_dir` set to the project's absolute path.
+4. **Wait.** If the result says `running`, call `antigravity_wait` with the same task_id. Long tasks are normal.
+5. **Review yourself.** Don't trust the report alone. Read every changed file it lists, run the build or tests, and check them against the spec's acceptance criteria.
+6. **Decide.**
+   - Good: call `antigravity_review` with verdict `approved`, then move to the next task.
+   - Not good: call `antigravity_review` with `changes_requested`, then `antigravity_followup` with concrete fixes (file, what's wrong, what's expected). The follow-up continues the same Antigravity conversation.
+7. **Report** to the user: what was built, what you verified, and what's still open.
+
+## Spec template
+
+```markdown
+## Goal
+One or two sentences: what should be true when this is done.
+
+## Context
+Stack, relevant existing files and patterns to follow, anything Antigravity can't guess.
+
+## Files
+- `path/to/file.ts`: create / modify, and what goes in it
+
+## Steps
+1. Concrete, ordered steps.
+
+## Constraints
+- Don't touch X. Use library Y, not Z. Keep the existing API of W.
+
+## Acceptance checks
+- [ ] `npm test` passes
+- [ ] Visiting /login shows the form; wrong password shows "Invalid credentials"
+```
+
+Specific specs give better code. Name exact files, functions, data shapes and error behavior.
+
+## Options
+
+- `model`: an Antigravity model id (`antigravity_models` lists them). Omit for its default.
+- `mode`: `accept-edits` (default) lets it edit files. Use `plan` for an analysis-only task.
+- `skip_permissions: true` lets Antigravity run any terminal command without asking (installs, tests, migrations). Use it only when the user has allowed it for this project; without it, commands Antigravity needs may be refused and it will say so in its report.
+- `timeout_minutes` (default 30) and `wait_seconds` (default 300).
+
+## Where things live
+
+Each project gets a `.bridge/` folder: `tasks/` holds your specs and status, `reports/` holds Antigravity's reports, and `runs/` holds raw logs (useful when a run fails). `antigravity_list_tasks` shows the history.
