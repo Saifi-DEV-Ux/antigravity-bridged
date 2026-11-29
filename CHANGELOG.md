@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 (2026-11-29)
+
+- New plugin icon.
+
 ## 1.3.0 (2026-11-29)
 
 Install it as a Claude Code plugin.
