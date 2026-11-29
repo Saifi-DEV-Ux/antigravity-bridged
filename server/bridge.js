@@ -534,6 +534,10 @@ function taskView(projectDir, taskId, { full = true } = {}) {
     last_run: result ? {
       status: result.status, response: result.response, error: result.error,
       changes: result.changes, usage: result.usage, denied_actions: result.denied_actions,
+    } : last && last.error && last.status !== 'running' ? {
+      // No result file: the worker died or never started. Report why, with the log to read.
+      status: last.status,
+      error: `${last.error} See ${path.relative(projectDir, path.join(p.runs, `${taskId}.run${last.n}.log`))}`,
     } : null,
     files: {
       spec: path.relative(projectDir, p.spec),
