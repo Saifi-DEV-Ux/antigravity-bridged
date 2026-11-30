@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.0 (2026-11-30)
+
+Local agents, and a provider layer under every agent.
+
+- **Security hardening** after an audit by three reviewers (console and web, sandbox and files, agents and prompt injection); every reproduced exploit is now a regression test. See [SECURITY.md](SECURITY.md).
+  - The local-agent sandbox checks the canonical path (links, junctions, Windows short names, letter case, data streams), hides credential folders and secret files, refuses writes through links and to files that instruct agents or run on their own, and limits an agent to its own task and report in `.bridge/`.
+  - Console settings moved to `~/.antigravity-bridged/projects/`: a `.bridge/config.json` in a project is ignored. Settings saved in a project before this version are not carried over.
+  - The Live Console needs a key, new at every start, on every API call; the bridge checks the console proves it holds the key before linking to it. File and document views use the sandbox's rules. CSP with script hashes.
+  - Agent output reaches Claude fenced as untrusted data; files that run code are flagged; Claude's and the user's timeline events are signed.
+  - Task files, model ids and project folders are validated; cancel only stops the bridge's own processes; `agy` is never looked up in the current folder; no HTTP redirects to model servers.
+  - IDE extension 1.3.0: passes the console key, machine-only settings for the console path and port, plain-text notifications, only signed events announced, finds the console of a plugin install.
+- **Local agents (experimental)**: Claude can give tasks to any model on your own machine, whatever its family or size. The bridge finds local servers on its own: Ollama (`ollama:<model>`), LM Studio (`lmstudio:`), llama.cpp or LocalAI (`llamacpp:`), vLLM (`vllm:`), Jan (`jan:`), KoboldCpp (`koboldcpp:`), text-generation-webui (`textgen:`) and GPT4All (`gpt4all:`), plus any OpenAI-compatible server through `AGB_OPENAI_BASE_URL` (`openai:`). Every chat model is listed with its size and whether it has native tool calling; embedding models are left out. They show in the console, the live map and the IDE extension like Antigravity agents, and follow-ups continue the same conversation.
+- **Text mode** for models without native tool calling: the tools are described in the prompt and the model answers with JSON, which the harness parses. A server that refuses tool definitions is switched to text mode on its own, and a conversation stays in it for follow-ups.
+- **Agent harness** (`server/harness.js`): the bridge runs the agent loop for models that only chat. Tools: list, read, search, write, and an exact-snippet edit that refuses missing or ambiguous text. The bridge enforces every limit itself: nothing outside the project, no `.git`, `node_modules` or `.env*`, no bridge files except the task and its report, no terminal unless the user allows commands, read-only in plan mode. Budgets for steps, time and context; malformed tool calls get a corrective message, then fail cleanly.
+- **Providers** (`server/providers/`): the worker no longer knows about `agy`. It picks a provider from the model id, hands it the run, and keeps the shared work itself: per-agent file credit, the run's end in the live timeline, and the result. An id without a known prefix still means Antigravity, so every existing task and call works as before.
+- **Benchmark** (`bench/`, `npm run bench -- --model <id>`): 12 small real coding tasks run through the bridge, each with an acceptance check verified against a reference solution. `ollama:qwen3.5:9b` on an 8 GB laptop GPU passed 12/12 on the first try, median 65 s per task.
+- The skill teaches Claude when to route a task to a local model, when to keep it on Antigravity, and to escalate after two failed follow-ups.
+- **You control the models**: Claude decides by default and gives a reason for each choice (`model_reason`, shown on the agent and in the transcript). In the console you can tick the models Claude may use; a model outside the list is refused with the list, so Claude picks again. Setting one model for every agent still overrides everything.
+- **Interactive live map**: zoom (wheel, pinch, buttons), pan, Fit, and drag agents, Claude and files to arrange them, with the layout saved per project and Reset layout. Hovering an agent highlights its channel and files; clicking it opens its details (status, model and reason, current step, time, files) with Open transcript, Follow and Stop. Works from the keyboard and in light and dark. Designed and reviewed with an interaction-design pass.
+- The task file records the agent process as `child_pid` (was `agy_pid`); cancel still stops runs started by an older version. Run results name their `provider` and `provider_status` (was `agy_status`).
+- Tests: the sandbox, Ollama and OpenAI-compatible agents end to end against a fake model server, plan mode, follow-ups, and a clear error when Ollama is not running.
+
 ## 1.3.1 (2026-11-29)
 
 - New plugin icon.

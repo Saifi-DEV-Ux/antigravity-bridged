@@ -1,6 +1,6 @@
 {
   "name": "antigravity-bridged",
-  "version": "1.3.1",
+  "version": "1.5.0",
   "description": "MCP server that makes Claude Code the architect and Google Antigravity the coder: Claude plans, specs and reviews; Antigravity writes the code.",
   "keywords": ["mcp", "claude", "claude-code", "antigravity", "ai-agents", "multi-agent", "code-generation"],
   "author": "Saifi-DEV-Ux",
@@ -10,14 +10,15 @@
   "bugs": { "url": "https://github.com/Saifi-DEV-Ux/antigravity-bridged/issues" },
   "main": "server/index.js",
   "bin": { "antigravity-bridged": "server/index.js" },
-  "files": [".claude-plugin/", "server/", "scripts/", "skills/", "extension/", "install.ps1", "install.sh"],
+  "files": [".claude-plugin/", "server/", "scripts/", "skills/", "bench/", "extension/", "install.ps1", "install.sh"],
   "scripts": {
     "start": "node server/index.js",
     "test": "node test/smoke.js",
     "test:live": "node test/smoke.js --live",
     "install-bridge": "node scripts/install.js",
     "uninstall-bridge": "node scripts/install.js --uninstall",
-    "package-extension": "node scripts/package-extension.js"
+    "package-extension": "node scripts/package-extension.js",
+    "bench": "node bench/run.js"
   },
   "engines": { "node": ">=18" }
 }
