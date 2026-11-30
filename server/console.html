@@ -173,8 +173,48 @@
   .speed { display: flex; border: 1px solid var(--control); border-radius: var(--r); padding: 2px; gap: 2px; background: var(--raised); }
   .speed button { background: none; border: 0; border-radius: 4px; padding: 3px 8px; font-size: 12.5px; color: var(--text-2); }
   .speed button[aria-checked="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
-  .stage { position: relative; min-height: 0; }
-  #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .stage { position: relative; min-height: 0; overflow: hidden; touch-action: none; cursor: grab; outline: none; }
+  .stage.panning, .stage.panready { cursor: grabbing; }
+  .stage:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-select: none; }
+  #map .grid { pointer-events: none; }
+  #map .griddot { fill: var(--line-strong); }
+  #map [data-node] { cursor: pointer; outline: none; transition: opacity 120ms; }
+  #map path[data-k] { transition: opacity 120ms, stroke 120ms; }
+  #map .dragging { cursor: grabbing; filter: drop-shadow(0 6px 14px rgb(0 0 0 / .22)); }
+  #map .selring { fill: none; stroke: var(--focus); stroke-width: 2; }
+  #map .card:focus-visible .cardbg, #map .fchip:focus-visible rect:first-child { stroke: var(--focus); stroke-width: 2; }
+  #map .cnode:focus-visible .cbg { stroke-width: 3.5; }
+  #map .focusing [data-node]:not(.rel), #map .focusing path[data-k]:not(.rel) { opacity: .28; }
+  .mapctl { position: absolute; right: 12px; bottom: 12px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r); }
+  .mapctl button { position: relative; min-width: 28px; height: 28px; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+  .mapctl button:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+  .mapctl button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .mapctl button:disabled { opacity: .45; cursor: default; }
+  .mapctl #mz-in, .mapctl #mz-out { font-size: 15px; padding: 0; }
+  .mapctl .zp { min-width: 50px; font-variant-numeric: tabular-nums; }
+  .mapctl .sep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
+  .mapctl .fit.news::after { content: ""; position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--agy); }
+  .mappop { position: absolute; z-index: 3; width: 300px; max-height: calc(100% - 16px); overflow: auto; padding: 14px 14px 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 28px rgb(0 0 0 / .2); font-size: 12.5px; cursor: auto; touch-action: pan-y; animation: popin 120ms ease-out; }
+  .mappop[hidden] { display: none; }
+  .mappop .x { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: 0; border-radius: 4px; background: none; color: var(--text-3); font-size: 17px; cursor: pointer; }
+  .mappop .x:hover { background: var(--raised); color: var(--text); }
+  .mappop h3 { margin: 0 30px 2px 0; font-size: 14px; font-weight: 600; color: var(--text); }
+  .mappop .t { margin: 0 0 10px; color: var(--text-2); }
+  .mappop dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0 0 10px; }
+  .mappop dt { color: var(--text-3); }
+  .mappop dd { margin: 0; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+  .mappop dd.mono { font-family: var(--mono); font-size: 11.5px; }
+  .mappop .sub { margin: 0 0 4px; color: var(--text-3); font-weight: 600; font-size: 12px; }
+  .mappop .files { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 1px; }
+  .mappop .files li { display: flex; justify-content: space-between; gap: 8px; }
+  .mappop .files button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 0; border: 0; background: none; color: var(--text); font-family: var(--mono); font-size: 11.5px; text-align: left; cursor: pointer; }
+  .mappop .files button:hover { text-decoration: underline; }
+  .mappop .files .c { flex: none; color: var(--text-3); font-size: 11.5px; }
+  .mappop .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mappop .btn.danger { color: var(--bad); }
+  @keyframes popin { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #map [data-node], #map path[data-k] { transition: none; } .mappop { animation: none; } }
   .ticker { list-style: none; margin: 0; padding: 10px 28px 14px; border-top: 1px solid var(--line); display: grid; gap: 2px; font-size: 12.5px; color: var(--text-3); min-height: 116px; }
   .ticker li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ticker li:last-child { color: var(--text); }
@@ -184,7 +224,7 @@
 
   /* svg (colors from the same tokens; edges get their own token so they read in light mode) */
   #map text { font-family: var(--sans); }
-  #map .edge, #map .wire { fill: none; stroke: var(--edge); stroke-width: 1.25; }
+  #map .edge, #map .wire { fill: none; stroke: var(--edge); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
   #map .edge.hot { stroke: var(--agy); stroke-opacity: .85; }
   #map .wire.hot { stroke: var(--agy); stroke-opacity: 1 !important; }
   #map .cbg { fill: var(--surface); stroke: var(--claude); stroke-width: 2; }
@@ -315,6 +355,23 @@
   .seg button:focus-visible { outline-offset: -2px; z-index: 1; }
   .help { font-size: 12px; color: var(--text-3); margin: -6px 0 14px; }
   .help.warn { color: var(--warn); }
+  .block .why { margin: 2px 0 6px; font-size: 12px; color: var(--text-3); }
+  .picker { border: 1px solid var(--control); border-radius: var(--r); background: var(--bg); overflow: hidden; }
+  .picker-bar { display: flex; align-items: center; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line); }
+  .field .picker-bar input { flex: 1; min-width: 0; width: auto; padding: 4px 8px; border: 0; background: transparent; font-size: 12.5px; }
+  .field .picker-bar input:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
+  .picker-bar button { flex: none; padding: 3px 8px; border: 0; border-radius: 4px; background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+  .picker-bar button:hover { background: var(--raised); color: var(--text); }
+  .allowed { max-height: 232px; overflow: auto; overscroll-behavior: contain; }
+  .allowed .grp { position: sticky; top: 0; z-index: 1; margin: 0; padding: 7px 10px 5px; font-size: 11.5px; font-weight: 600; color: var(--text-3); background: var(--bg); border-bottom: 1px solid var(--line); }
+  .allowed label { display: flex; align-items: center; gap: 10px; padding: 6px 10px; font-size: 12.5px; line-height: 1.3; color: var(--text); cursor: pointer; }
+  .allowed label:hover { background: var(--raised); }
+  .field .allowed input[type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; padding: 0; border-radius: 3px; accent-color: var(--agy); cursor: pointer; }
+  .allowed .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .allowed .sz { flex: none; color: var(--text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .allowed .none { margin: 0; padding: 10px; color: var(--text-3); font-size: 12.5px; }
+  .allowed [hidden] { display: none; }
+  #allowed-box[disabled] .picker { opacity: .5; }
   .btn { border: 1px solid var(--control); background: var(--raised); border-radius: var(--r); padding: 6px 12px; font-weight: 600; font-size: 13px; color: var(--text); min-height: 30px; }
   .btn:hover { border-color: var(--text-3); }
   .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
@@ -418,7 +475,19 @@
           </div>
         </div>
       </div>
-      <div class="stage" id="stage"><svg id="map" aria-hidden="true"></svg></div>
+      <div class="stage" id="stage" tabindex="0" role="group" aria-roledescription="canvas" aria-label="Live map" aria-describedby="map-help">
+        <p class="sr-only" id="map-help">Drag the background or use the arrow keys to move around. Scroll, pinch, or press plus and minus to zoom, and F to fit everything. Drag a card, or focus it and use the arrow keys, to move it. Tab reaches each agent; Enter opens its details.</p>
+        <svg id="map"></svg>
+        <div class="mapctl" id="mapctl" role="toolbar" aria-label="Map view">
+          <button type="button" id="mz-out" aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
+          <button type="button" id="mz-pct" class="zp" title="Zoom to 100% (0)">100%</button>
+          <button type="button" id="mz-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <span class="sep" aria-hidden="true"></span>
+          <button type="button" id="mz-fit" class="fit" title="Fit to view (F)">Fit</button>
+          <button type="button" id="mz-reset" title="Put every card back in its automatic place" disabled>Reset layout</button>
+        </div>
+        <div class="mappop" id="mappop" role="dialog" aria-labelledby="mappop-h" hidden></div>
+      </div>
       <ol class="ticker" id="ticker" aria-label="Recent activity"></ol>
     </div>
     <button class="jump" id="jump" type="button" hidden>Jump to latest</button>
@@ -427,8 +496,21 @@
   <aside class="inspector" id="inspector" aria-labelledby="agent-h">
     <h2 class="sec" id="agent-h" tabindex="-1">Agent</h2>
     <label class="field"><span>Model</span>
-      <select id="cfg-model"><option value="">Default</option></select>
+      <select id="cfg-model" aria-describedby="model-help"><option value="">Claude decides</option></select>
     </label>
+    <p class="help" id="model-help"></p>
+    <fieldset class="field" id="allowed-box">
+      <legend>Models Claude may use</legend>
+      <div class="picker">
+        <div class="picker-bar">
+          <input type="search" id="allowed-q" placeholder="Filter models" aria-label="Filter models" autocomplete="off">
+          <button type="button" id="allowed-all">All</button>
+          <button type="button" id="allowed-none">None</button>
+        </div>
+        <div class="allowed" id="cfg-allowed" role="group" aria-label="Models Claude may use" aria-describedby="allowed-help"></div>
+      </div>
+    </fieldset>
+    <p class="help" id="allowed-help">None ticked: Claude may use any model.</p>
     <fieldset class="field">
       <legend>Mode</legend>
       <div class="seg" id="cfg-mode" role="radiogroup" aria-label="Mode" aria-describedby="mode-help">
@@ -485,6 +567,13 @@
 
   // Theme: ?theme=dark|light (the IDE passes its own), otherwise the OS setting.
   const params = new URLSearchParams(location.search);
+  // The console's key arrives once in the link (?t=), is kept by this browser, and is
+  // removed from the address bar so it does not end up in history or screenshots.
+  const KEY = "agb.key";
+  let consoleKey = params.get("t") || "";
+  // Kept for this tab only (sessionStorage), never across tabs or after the tab closes.
+  if (consoleKey) { try { sessionStorage.setItem(KEY, consoleKey); } catch { /* private mode */ } params.delete("t"); history.replaceState(null, "", `/?${params}`); }
+  else { try { consoleKey = sessionStorage.getItem(KEY) || ""; } catch { /* storage blocked */ } }
   const forced = params.get("theme");
   const mq = matchMedia("(prefers-color-scheme: light)");
   const applyTheme = () => {
@@ -618,7 +707,12 @@
   const announce = (text) => { $("sr-status").textContent = text; };
 
   // ---------- API ----------
-  const api = (path, opts) => fetch(path, opts).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
+  const api = (path, opts = {}) => fetch(path, { ...opts, headers: { ...(opts.headers || {}), "X-AGB-Token": consoleKey } }).then(async (r) => {
+    const j = await r.json();
+    if (r.status === 401) { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } }
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  });
   const q = () => `project=${encodeURIComponent(state.project)}`;
 
   async function loadProjects() {
@@ -636,10 +730,11 @@
   function openProject(dir) {
     vizStopReplay();
     state.project = dir; state.events = []; state.selected = ""; state.lastStatus.clear();
+    vizLoadLayout();
     const u = new URLSearchParams(location.search); u.set("project", dir); history.replaceState(null, "", `/?${u}`);
     if (state.es) state.es.close();
     rebuildFeed();
-    const es = new EventSource(`/api/stream?${q()}`);
+    const es = new EventSource(`/api/stream?${q()}&t=${encodeURIComponent(consoleKey)}`);
     state.es = es;
     viz.booted = false;
     // Every (re)connection starts with the full history: replace, never append, and
@@ -678,14 +773,22 @@
     box.append(w);
     if (since) { const t = el("span", "t"); t.dataset.since = since; t.textContent = dur((Date.now() - new Date(since)) / 1000); box.append(t); }
   }
+  // Who did the work: Antigravity, or the local server named by the model id's prefix.
+  const LOCAL_SERVERS = { ollama: "Ollama", lmstudio: "LM Studio", llamacpp: "llama.cpp", vllm: "vLLM", jan: "Jan", koboldcpp: "KoboldCpp", textgen: "text-generation-webui", gpt4all: "GPT4All", openai: "Local model" };
+  function implementer(model) {
+    const m = /^([a-z][a-z0-9-]*):/.exec(model || "");
+    return (m && LOCAL_SERVERS[m[1]]) || "Antigravity";
+  }
+  const runModels = new Map();
   function track(ev) {
     if (ev.actor !== "antigravity") return;
     const key = `${ev.task}#${ev.run}`;
-    if (ev.kind === "run_start") state.runStart.set(key, ev.ts);
+    if (ev.kind === "run_start") { state.runStart.set(key, ev.ts); runModels.set(key, ev.model); }
     const since = state.runStart.get(key);
-    if (ev.kind === "run_start") state.live = { text: "Antigravity is starting", since };
-    else if (ev.kind === "thinking") state.live = { text: "Antigravity is thinking", since };
-    else if (ev.kind === "tool" && ev.state === "ACTIVE") { const d = describe(ev.tool, ev.params, true); state.live = { text: `Antigravity is ${d.verb.toLowerCase()}`, strong: d.target, since }; }
+    const who = implementer(runModels.get(key));
+    if (ev.kind === "run_start") state.live = { text: `${who} is starting`, since };
+    else if (ev.kind === "thinking") state.live = { text: `${who} is thinking`, since };
+    else if (ev.kind === "tool" && ev.state === "ACTIVE") { const d = describe(ev.tool, ev.params, true); state.live = { text: `${who} is ${d.verb.toLowerCase()}`, strong: d.target, since }; }
     else if (ev.kind === "run_end") state.live = null;
   }
   function renderNow() {
@@ -909,14 +1012,35 @@
     try {
       const { models } = await api("/api/models");
       const sel = $("cfg-model");
-      const fam = (m) => /orchestrator/.test(m.id) ? "Orchestrator" : /^gemini/.test(m.id) ? "Gemini" : /^claude/.test(m.id) ? "Claude" : "Other";
+      const box = $("cfg-allowed");
+      const local = (m) => { const p = /^([a-z][a-z0-9-]*):/.exec(m.id); return p && LOCAL_SERVERS[p[1]] ? `Local: ${LOCAL_SERVERS[p[1]]}` : null; };
+      const fam = (m) => local(m) || (/orchestrator/.test(m.id) ? "Orchestrator" : /^gemini/.test(m.id) ? "Gemini" : /^claude/.test(m.id) ? "Claude" : "Other");
       const groups = new Map();
       for (const m of models) { const g = fam(m); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); }
+      box.replaceChildren();
       for (const [g, list] of groups) {
         const og = document.createElement("optgroup"); og.label = g;
         for (const m of list) { const o = el("option", null, m.name); o.value = m.id; og.append(o); }
         sel.append(og);
+        const head = el("div", "grp", g); head.dataset.grp = g; box.append(head);
+        for (const m of list) {
+          const lab = el("label"); lab.dataset.grp = g; lab.title = m.id;
+          const cb = document.createElement("input"); cb.type = "checkbox"; cb.value = m.id;
+          // Local models: the group already names the server, so show the model id
+          // without its prefix, and its size apart.
+          let text = m.name, size = "";
+          if (local(m)) {
+            text = m.id.replace(/^[a-z][a-z0-9-]*:/, "");
+            const s = /,\s*([\d.]+[BM])\b/.exec(m.name); if (s) size = s[1];
+          }
+          lab.dataset.q = `${text} ${m.id}`.toLowerCase();
+          lab.append(cb, el("span", "nm", text));
+          if (size) lab.append(el("span", "sz", size));
+          box.append(lab);
+        }
       }
+      box.append(Object.assign(el("p", "none", "No model matches."), { hidden: true }));
+      if (!models.length) { box.querySelector(".none").textContent = "No models found yet."; box.querySelector(".none").hidden = false; }
       renderConfig(true);
     } catch { /* optional */ }
   }
@@ -939,6 +1063,9 @@
     if (!force && document.activeElement && document.activeElement.closest && document.activeElement.closest("#inspector .field")) return;
     const c = state.config || {};
     $("cfg-model").value = c.model || "";
+    const allowed = new Set(Array.isArray(c.allowed_models) ? c.allowed_models : []);
+    $("cfg-allowed").querySelectorAll("input").forEach((cb) => { cb.checked = allowed.has(cb.value); });
+    setModelHelp();
     setMode(c.mode || "");
     $("cfg-cmd").value = typeof c.allow_commands === "boolean" ? String(c.allow_commands) : "";
     setCmdHelp();
@@ -953,10 +1080,42 @@
     const i = all.findIndex((b) => b.dataset.v === mode);
     setMode(all[(i + keys[e.key] + all.length) % all.length].dataset.v, true);
   });
+  // One model for everyone switches Claude's choice off; the allowed list only applies
+  // while Claude decides.
+  function setModelHelp() {
+    const forced = Boolean($("cfg-model").value);
+    $("model-help").textContent = forced
+      ? "Every agent uses this model. Claude's choice is switched off."
+      : "Claude picks a model for each task and says why on the agent.";
+    $("allowed-box").disabled = forced;
+    const n = $("cfg-allowed").querySelectorAll("input:checked").length;
+    $("allowed-help").textContent = forced ? "Not used while one model is set for every agent."
+      : n ? `Claude chooses only among these ${n}.` : "None ticked: Claude may use any model.";
+  }
+  $("cfg-model").addEventListener("change", setModelHelp);
+  $("cfg-allowed").addEventListener("change", setModelHelp);
+  // Filter the list; All and None act on the models the filter shows (filter "ollama",
+  // then All, to allow only local models).
+  function filterAllowed() {
+    const q = $("allowed-q").value.trim().toLowerCase(), box = $("cfg-allowed"), groups = new Set();
+    let any = false;
+    box.querySelectorAll("label").forEach((l) => { const on = !q || l.dataset.q.includes(q); l.hidden = !on; if (on) { groups.add(l.dataset.grp); any = true; } });
+    box.querySelectorAll(".grp").forEach((g) => { g.hidden = !groups.has(g.dataset.grp); });
+    const none = box.querySelector(".none");
+    if (none && box.querySelector("label")) none.hidden = any;
+  }
+  $("allowed-q").addEventListener("input", filterAllowed);
+  const tickShown = (on) => { $("cfg-allowed").querySelectorAll("label:not([hidden]) input").forEach((cb) => { cb.checked = on; }); setModelHelp(); };
+  $("allowed-all").addEventListener("click", () => tickShown(true));
+  $("allowed-none").addEventListener("click", () => tickShown(false));
   $("cfg-cmd").addEventListener("change", setCmdHelp);
   $("cfg-save").addEventListener("click", async () => {
     const body = { model: $("cfg-model").value || undefined, mode: mode || undefined };
+    const allowed = [...$("cfg-allowed").querySelectorAll("input:checked")].map((cb) => cb.value);
+    if (allowed.length) body.allowed_models = allowed;
     const cmd = $("cfg-cmd").value; if (cmd) body.allow_commands = cmd === "true";
+    if (cmd === "true" && !(state.config && state.config.allow_commands === true)
+      && !confirm("Allow agents to run any terminal command in this project without asking? Only do this for a project you trust.")) return;
     const t = Number($("cfg-timeout").value); if (t) body.timeout_minutes = t;
     try {
       const { config } = await api(`/api/config?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -1119,6 +1278,10 @@
         let m = r.h.querySelector(".m");
         if (!m && bits.length) { m = el("span", "m"); r.h.insertBefore(m, r.timer); }
         if (m) m.textContent = bits.join(", ");
+        const who = implementer(ev.model);
+        const tag = r.h.querySelector(".who");
+        if (tag && tag.textContent !== who) { tag.textContent = who; r.b.setAttribute("aria-label", r.b.getAttribute("aria-label").replace(/^Antigravity/, who)); }
+        if (ev.model_reason && !r.b.querySelector(".why")) r.h.after(el("p", "why", `Why this model: ${ev.model_reason}`));
         return;
       }
       case "tool": {
@@ -1228,7 +1391,7 @@
   const NS = "http://www.w3.org/2000/svg";
   const sv = (tag, attrs, parent) => { const n = document.createElementNS(NS, tag); for (const k in attrs || {}) n.setAttribute(k, attrs[k]); if (parent) parent.append(n); return n; };
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const MAX_FILES = 8, MAX_AGENTS = 6, FADE_MS = 20000, MAX_PACKETS = 12;
+  const MAX_FILES = 30, MAX_AGENTS = 10, FADE_MS = 20000, MAX_PACKETS = 12;
   const COLORS = {};
   const readColors = () => { const s = getComputedStyle(document.documentElement); for (const k of ["claude", "agy", "ok", "warn", "bad"]) COLORS[k] = s.getPropertyValue(`--${k}`).trim(); };
   readColors();
@@ -1238,6 +1401,9 @@
     on: false, booted: false, scope: [], agents: new Map(), files: new Map(), ticker: [], t0: null,
     claude: { state: "", caption: "Waiting", badge: null }, replay: null, speed: 4,
     sent: new Set(), queues: new Map(), hot: new Map(), flying: 0, L: null, g: null, frame: 0,
+    cam: { x: 0, y: 0, k: 1, auto: true, follow: null }, fitKey: null, gesture: false,
+    user: { pinned: false, claude: null, agents: new Map(), files: new Map() },
+    sel: null, hover: null, drag: null, paths: new Map(),
   };
   const trunc = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s || "");
   const taskOf = (id) => state.tasks.find((t) => t.id === id);
@@ -1253,6 +1419,7 @@
     }
     const name = (ev && ev.agent) || (t && t.agent);
     if (name) a.name = name;
+    else if (ev && ev.kind === "run_start" && a.name === "Antigravity") a.name = implementer(ev.model);
     a.title = (t && t.title) || (ev && ev.title) || task;
     a.ini = initials(a.name);
     return a;
@@ -1260,39 +1427,80 @@
   const agentsShown = () => [...viz.agents.values()].sort((x, y) => x.task.localeCompare(y.task)).slice(-MAX_AGENTS);
 
   // ---------- geometry ----------
+  // Wide screens draw in a fixed world that the camera pans and zooms; positions the
+  // user dragged override the automatic layout, and new nodes are placed clear of them.
+  // Narrow screens stack the cards and keep pan and zoom, without dragging.
+  const WORLD_W = 1120, GAP = 98, CH = 66, CW = 250, FW = 250, SLOT = 36;
   function vizLayout() {
     const svg = $("map");
-    const w = svg.clientWidth || 800, h = svg.clientHeight || 420;
+    const sw = svg.clientWidth || 800;
     const agents = agentsShown();
     const n = Math.max(1, agents.length);
-    if (w < 640) {
-      // stacked: Claude as a header row, agents as full-width cards on a spine
+    if (sw < 640) {
       const C = { x: 38, y: 34, r: 22 };
-      const cw = w - 72, ch = 78, gap = 12;
+      const cw = sw - 72, ch = 78, gap = 12;
       const pos = new Map(agents.map((a, i) => [a.task, { x: 60, y: 80 + i * (ch + gap), w: cw, h: ch }]));
-      return { w, h, narrow: true, C, pos, cw, ch };
+      return { w: sw, h: 80 + n * (ch + gap), narrow: true, C, pos, cw, ch, files: [], fpos: new Map() };
     }
-    const cw = Math.min(268, Math.max(210, w * 0.27)), ch = 66;
-    const gap = Math.min((h - 40) / n, 98);
-    const mid = h / 2;
-    const top = mid - (gap * n) / 2;
-    const C = { x: Math.max(78, w * 0.11), y: mid, r: 36 };
-    const ax = C.x + Math.max(150, w * 0.17);
-    const pos = new Map(agents.map((a, i) => [a.task, { x: ax, y: top + gap * i + (gap - ch) / 2, w: cw, h: ch }]));
-    const fw = Math.min(270, Math.max(224, w * 0.26));
-    const fx = Math.max(ax + cw + 70, w - fw - 24);
-    const slot = 36;
-    return { w, h, narrow: false, C, pos, cw, ch, fx, fw, slot, mid };
+    const files = filesShown();
+    const h = Math.max(420, n * GAP + 40, files.length * SLOT + 80);
+    const mid = h / 2, top = mid - (GAP * n) / 2;
+    const U = viz.user;
+    const C = U.claude ? { x: U.claude.x, y: U.claude.y, r: 36 } : { x: 110, y: mid, r: 36 };
+    const ax = 300, fx = ax + CW + 160;
+    const ftop = mid - (files.length * SLOT) / 2;
+    if (!U.pinned) {
+      const pos = new Map(agents.map((a, i) => [a.task, { x: ax, y: top + GAP * i + (GAP - CH) / 2, w: CW, h: CH }]));
+      const fpos = new Map(files.map((f, i) => [f.name, { x: fx, y: ftop + i * SLOT, w: FW, h: 28 }]));
+      return { w: WORLD_W, h, narrow: false, C, pos, cw: CW, ch: CH, fx, fw: FW, slot: SLOT, mid, ftop, files, fpos };
+    }
+    // The user arranged the map. Only nodes on the map now count as taken (not saved
+    // positions of tasks that left it). A new node goes under its own column's lowest
+    // node, clear of the others, and is saved there at once, so it never drifts and can
+    // be dragged like the rest.
+    const taken = [];
+    const hit = (r) => taken.some((t) => r.x < t.x + t.w && r.x + r.w > t.x && r.y < t.y + t.h && r.y + r.h > t.y);
+    const pos = new Map(), fpos = new Map();
+    for (const a of agents) { const u = U.agents.get(a.task); if (u) { const r = { x: u.x, y: u.y, w: CW, h: CH }; pos.set(a.task, r); taken.push(r); } }
+    for (const f of files) { const u = U.files.get(f.name); if (u) { const r = { x: u.x, y: u.y, w: FW, h: 28 }; fpos.set(f.name, r); taken.push(r); } }
+    const place = (list, w, h, step, dx, dy) => {
+      const col = [...list.values()];
+      const r = col.length
+        ? { x: Math.min(...col.map((p) => p.x)), y: Math.max(...col.map((p) => p.y)) + step, w, h }
+        : { x: dx, y: dy, w, h };
+      for (let i = 0; i < 60 && hit(r); i++) r.y += step;
+      taken.push(r);
+      return r;
+    };
+    agents.forEach((a, i) => {
+      if (pos.has(a.task)) return;
+      const r = place(pos, CW, CH, GAP, ax, top + GAP * i + (GAP - CH) / 2);
+      pos.set(a.task, r); U.agents.set(a.task, { x: r.x, y: r.y }); viz.layoutDirty = true;
+    });
+    files.forEach((f, i) => {
+      if (fpos.has(f.name)) return;
+      const r = place(fpos, FW, 28, SLOT, fx, ftop + i * SLOT);
+      fpos.set(f.name, r); U.files.set(f.name, { x: r.x, y: r.y }); viz.layoutDirty = true;
+    });
+    if (!U.claude) U.claude = { x: C.x, y: C.y };
+    return { w: WORLD_W, h, narrow: false, C, pos, cw: CW, ch: CH, fx, fw: FW, slot: SLOT, mid, ftop, files, fpos };
   }
-  // Claude's port for the i-th of n agents: spread over ±40° of its right side, in agent order.
-  function claudePort(L, i, n) {
-    const a = n < 2 ? 0 : (-40 + (80 * i) / (n - 1)) * (Math.PI / 180);
-    return { x: L.C.x + L.C.r * Math.cos(a), y: L.C.y + L.C.r * Math.sin(a) };
+  // Curves leave the side of a box that faces the other box, so wires stay right
+  // wherever the user drags things.
+  function curve(sx, sy, ex, ey, dir) {
+    const off = Math.max(40, Math.abs(ex - sx) * 0.45) * dir;
+    return `M${sx},${sy} C${sx + off},${sy} ${ex - off},${ey} ${ex},${ey}`;
   }
-  function channelD(L, i, n, P) {
+  function boxLink(a, b) {
+    const dir = b.x + b.w / 2 >= a.x + a.w / 2 ? 1 : -1;
+    return curve(dir > 0 ? a.x + a.w : a.x, a.y + a.h / 2, dir > 0 ? b.x : b.x + b.w, b.y + b.h / 2, dir);
+  }
+  function channelD(L, P) {
     if (L.narrow) { const sx = L.C.x, sy = L.C.y + L.C.r; return `M${sx},${sy} V${P.y + P.h / 2 - 8} Q${sx},${P.y + P.h / 2} ${sx + 8},${P.y + P.h / 2} H${P.x}`; }
-    const s = claudePort(L, i, n), ex = P.x, ey = P.y + P.h / 2, dx = ex - s.x;
-    return `M${s.x},${s.y} C${s.x + dx * 0.45},${s.y} ${ex - dx * 0.45},${ey} ${ex},${ey}`;
+    const C = L.C, dir = P.x + P.w / 2 >= C.x ? 1 : -1;
+    const ex = dir > 0 ? P.x : P.x + P.w, ey = P.y + P.h / 2;
+    const ang = Math.atan2(ey - C.y, ex - C.x);
+    return curve(C.x + C.r * Math.cos(ang), C.y + C.r * Math.sin(ang), ex, ey, dir);
   }
   function filesShown() {
     const onMap = new Set(agentsShown().map((a) => a.task));
@@ -1301,18 +1509,32 @@
 
   // ---------- drawing (static layer only) ----------
   function vizSchedule() { if (!viz.on || viz.frame) return; viz.frame = requestAnimationFrame(() => { viz.frame = 0; vizRender(); }); }
+  const count = (b) => (b.edits ? `${b.edits} edit${b.edits > 1 ? "s" : ""}` : b.reads ? `${b.reads} read${b.reads > 1 ? "s" : ""}` : "in use");
   function vizRender() {
     if (!viz.on) return;
     const svg = $("map");
-    if (!viz.g) { svg.textContent = ""; viz.g = { stat: sv("g", {}, svg), pkts: sv("g", {}, svg) }; }
+    if (!viz.g) {
+      svg.textContent = "";
+      const defs = sv("defs", {}, svg);
+      const pat = sv("pattern", { id: "mapgrid", patternUnits: "userSpaceOnUse", width: 24, height: 24 }, defs);
+      const dot = sv("circle", { class: "griddot", cx: 0, cy: 0, r: 1 }, pat);
+      sv("rect", { class: "grid", x: 0, y: 0, width: "100%", height: "100%", fill: "url(#mapgrid)" }, svg);
+      const cam = sv("g", { class: "cam" }, svg);
+      viz.g = { stat: sv("g", {}, cam), pkts: sv("g", {}, cam), cam, pat, dot };
+      camApply();
+    }
+    // Every render replaces the nodes: remember which one had keyboard focus.
+    const ae = document.activeElement;
+    const focused = ae && svg.contains(ae) ? ae.closest("[data-node]")?.dataset.node : null;
     const S = viz.g.stat; S.textContent = "";
     const L = vizLayout(); viz.L = L;
     const agents = agentsShown();
     const now = Date.now();
     const edges = sv("g", {}, S), wires = sv("g", {}, S), nodes = sv("g", {}, S);
+    const nodeAttrs = (id, label, extra) => ({ "data-node": id, tabindex: 0, role: "button", "aria-label": label, ...extra });
 
     // Claude
-    const cg = sv("g", { class: `cnode ${viz.claude.state}` }, nodes);
+    const cg = sv("g", { class: `cnode ${viz.claude.state}${viz.drag === "c" ? " dragging" : ""}`, "data-node": "c", role: "img", "aria-label": "Claude, the architect" }, nodes);
     sv("circle", { class: "cring", cx: L.C.x, cy: L.C.y, r: L.C.r + 7 }, cg);
     sv("circle", { class: "cbg", cx: L.C.x, cy: L.C.y, r: L.C.r }, cg);
     if (L.narrow) {
@@ -1327,23 +1549,26 @@
     if (viz.claude.badge) badge(cg, L.C.x + L.C.r * 0.72, L.C.y - L.C.r * 0.72, viz.claude.badge);
 
     // agents and their channels
-    agents.forEach((a, i) => {
+    agents.forEach((a) => {
       const P = L.pos.get(a.task);
       const key = `c:${a.task}`;
-      a.chanD = channelD(L, i, agents.length, P);
+      a.chanD = channelD(L, P);
+      viz.paths.set(key, a.chanD);
       sv("path", { class: `edge${viz.hot.get(key) ? " hot" : ""}`, d: a.chanD, "data-k": key }, edges);
-      const g = sv("g", { class: `card ${a.state}`, transform: `translate(${P.x},${P.y})` }, nodes);
-      sv("title", {}, g).textContent = `${a.name}, ${a.title}`;
+      const id = `a:${a.task}`;
+      const label = `${a.name}, ${a.title}. Model ${modelName(a.model)}. Press Enter for details.`;
+      const g = sv("g", { class: `card ${a.state}${viz.drag === id ? " dragging" : ""}${viz.sel === a.task ? " selected" : ""}`, transform: `translate(${P.x},${P.y})`, ...nodeAttrs(id, label, { "aria-haspopup": "dialog", "aria-expanded": String(viz.sel === a.task) }) }, nodes);
+      if (viz.sel === a.task) sv("rect", { class: "selring", x: -4, y: -4, width: P.w + 8, height: P.h + 8, rx: 11 }, g);
       sv("rect", { class: "cardbg", width: P.w, height: P.h, rx: 8 }, g);
       // avatar with initials; a slow arc spins around it while the agent works
       sv("circle", { class: "av", cx: 22, cy: 22, r: 13 }, g);
       sv("text", { class: "avt", x: 22, y: 26 }, g).textContent = a.ini;
       if (a.state === "busy") sv("circle", { class: "spin", cx: 22, cy: 22, r: 17 }, g);
       sv("text", { class: "nm", x: 44, y: 20 }, g).textContent = trunc(a.name, Math.floor((P.w - 110) / 7.2));
-      const el = sv("text", { class: "el", x: P.w - 12, y: 20 }, g);
-      if (a.since && !a.ended && viz.replay) el.textContent = dur((new Date(viz.replay.now || a.since) - new Date(a.since)) / 1000); // replay time, not wall time
-      else if (a.since && !a.ended) { el.dataset.since = a.since; el.textContent = dur((now - new Date(a.since)) / 1000); }
-      else if (a.since && a.ended) el.textContent = dur((new Date(a.ended) - new Date(a.since)) / 1000);
+      const elx = sv("text", { class: "el", x: P.w - 12, y: 20 }, g);
+      if (a.since && !a.ended && viz.replay) elx.textContent = dur((new Date(viz.replay.now || a.since) - new Date(a.since)) / 1000); // replay time, not wall time
+      else if (a.since && !a.ended) { elx.dataset.since = a.since; elx.textContent = dur((now - new Date(a.since)) / 1000); }
+      else if (a.since && a.ended) elx.textContent = dur((new Date(a.ended) - new Date(a.since)) / 1000);
       sv("text", { class: `cap${a.state === "busy" ? " live" : ""}`, x: 44, y: 38 }, g).textContent = trunc(a.caption, Math.floor((P.w - 56) / 6.7));
       const meta = sv("text", { class: "mdl", x: 44, y: 55 }, g);
       meta.append(document.createTextNode(trunc(modelName(a.model), 26)));
@@ -1354,43 +1579,60 @@
         const mine = [...viz.files.values()].filter((f) => f.by.has(a.task)).sort((x, y) => y.at - x.at).slice(0, 2);
         const line = sv("text", { class: "inl", x: 44, y: 71 }, g);
         mine.forEach((f, k) => {
-          const b = f.by.get(a.task);
           const name = sv("tspan", { dx: k ? 18 : 0, class: "inlf" }, line); name.textContent = f.name.split("/").pop();
-          const cnt = sv("tspan", { dx: 6 }, line); cnt.textContent = b.edits ? `${b.edits} edit${b.edits > 1 ? "s" : ""}` : `${b.reads} read${b.reads > 1 ? "s" : ""}`;
+          const cnt = sv("tspan", { dx: 6 }, line); cnt.textContent = count(f.by.get(a.task));
         });
       }
     });
 
     // files and their wires (one per agent and file)
     if (!L.narrow) {
-      const files = filesShown();
-      const top = L.mid - (files.length * L.slot) / 2;
-      if (files.length) sv("text", { class: "fhead", x: L.fx, y: top - 12 }, nodes).textContent = viz.files.size > MAX_FILES ? `Files, latest ${MAX_FILES} of ${viz.files.size}` : "Files";
-      files.forEach((f, i) => {
-        const y = top + i * L.slot;
-        f.y = y + 14;
+      if (L.files.length && !viz.user.pinned) {
+        sv("text", { class: "fhead", x: L.fx, y: L.ftop - 12 }, nodes).textContent = viz.files.size > MAX_FILES ? `Files, latest ${MAX_FILES} of ${viz.files.size}` : "Files";
+      }
+      for (const f of L.files) {
+        const F = L.fpos.get(f.name);
         for (const [task, b] of f.by) {
           const P = L.pos.get(task); if (!P) continue;
           const key = `f:${task}:${f.name}`;
-          const sx = P.x + P.w, sy = P.y + P.h / 2, ex = L.fx, ey = y + 14;
-          const d = `M${sx},${sy} C${sx + (ex - sx) * 0.5},${sy} ${ex - (ex - sx) * 0.5},${ey} ${ex},${ey}`;
-          b.d = d;
-          sv("path", { class: `wire${viz.hot.get(key) ? " hot" : ""}`, d, "data-k": key, "stroke-opacity": now - b.at < FADE_MS ? 0.9 : 0.28 }, wires);
+          b.d = boxLink(P, F);
+          viz.paths.set(key, b.d);
+          sv("path", { class: `wire${viz.hot.get(key) ? " hot" : ""}`, d: b.d, "data-k": key, "stroke-opacity": now - b.at < FADE_MS ? 0.9 : 0.28 }, wires);
         }
-        const g = sv("g", { class: `fchip${f.flash ? ` ${f.flash}` : ""}`, transform: `translate(${L.fx},${y})` }, nodes);
-        sv("rect", { width: L.fw, height: 28, rx: 6 }, g);
+        const id = `f:${f.name}`;
+        const g = sv("g", { class: `fchip${f.flash ? ` ${f.flash}` : ""}${viz.drag === id ? " dragging" : ""}`, transform: `translate(${F.x},${F.y})`, ...nodeAttrs(id, `${f.name}, ${count(f)}. Press Enter to open.`, { "data-by": [...f.by.keys()].join("|") }) }, nodes);
+        sv("rect", { width: F.w, height: 28, rx: 6 }, g);
         const touchers = [...f.by.keys()].map((t) => viz.agents.get(t)).filter(Boolean);
         const badgesW = touchers.length > 1 ? touchers.length * 22 : 0;
-        sv("text", { class: "fn", x: 10, y: 18 }, g).textContent = trunc(f.name, Math.max(8, Math.floor((L.fw - 66 - badgesW) / 7.2)));
-        sv("text", { class: "fc", x: L.fw - 10 - badgesW, y: 18 }, g).textContent = f.edits ? `${f.edits} edit${f.edits > 1 ? "s" : ""}` : `${f.reads} read${f.reads > 1 ? "s" : ""}`;
+        sv("text", { class: "fn", x: 10, y: 18 }, g).textContent = trunc(f.name, Math.max(8, Math.floor((F.w - 66 - badgesW) / 7.2)));
+        sv("text", { class: "fc", x: F.w - 10 - badgesW, y: 18 }, g).textContent = count(f);
         if (touchers.length > 1) touchers.forEach((a, k) => {
-          const bx = L.fw - 8 - (touchers.length - k) * 22;
+          const bx = F.w - 8 - (touchers.length - k) * 22;
           sv("rect", { class: "mini", x: bx, y: 6, width: 19, height: 16, rx: 4 }, g);
           sv("text", { class: "minit", x: bx + 9.5, y: 17.5 }, g).textContent = a.ini;
         });
-      });
+      }
     }
     if (!agents.length) sv("text", { class: "emptyhint", x: L.w / 2, y: L.h / 2 }, nodes).textContent = "When Claude assigns tasks, every agent at work appears here";
+
+    // What there is to frame: every node, with some room around it.
+    const pad = 40, R = [];
+    if (L.narrow) R.push({ x: 0, y: 0, w: L.w, h: L.h });
+    else {
+      const cw = Math.max(L.C.r + 8, 110);
+      R.push({ x: L.C.x - cw, y: L.C.y - L.C.r - 10, w: 2 * cw, h: 2 * L.C.r + 46 });
+      for (const P of L.pos.values()) R.push(P);
+      for (const F of L.fpos.values()) R.push(F);
+      if (L.files.length && !viz.user.pinned) R.push({ x: L.fx, y: L.ftop - 26, w: 60, h: 20 });
+      if (!agents.length) R.push({ x: L.w / 2 - 230, y: L.h / 2 - 20, w: 460, h: 30 });
+    }
+    const bx0 = Math.min(...R.map((r) => r.x)), by0 = Math.min(...R.map((r) => r.y));
+    const bx1 = Math.max(...R.map((r) => r.x + r.w)), by1 = Math.max(...R.map((r) => r.y + r.h));
+    L.bounds = { x: bx0 - pad, y: by0 - pad, w: bx1 - bx0 + 2 * pad, h: by1 - by0 + 2 * pad };
+    vizHighlight();
+    if (focused) S.querySelector(`[data-node="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    if (viz.layoutDirty && !viz.drag) { viz.layoutDirty = false; vizSaveLayout(); }
+    vizAutoCam(); popRefresh(); ctlSync();
   }
   function badge(parent, x, y, kind) {
     const g = sv("g", { class: `badge ${kind}`, transform: `translate(${x},${y})` }, parent);
@@ -1420,7 +1662,7 @@
     viz.hot.set(key, (viz.hot.get(key) || 0) + 1); vizHot(key);
     const g = sv("g", { class: "pkt" }, viz.g.pkts);
     const track = sv("path", { d: it.d, fill: "none", stroke: "none" }, g);
-    const len = track.getTotalLength();
+    let len = track.getTotalLength();
     const body = sv("g", {}, g);
     if (it.label) {
       const tw = it.label.length * 6.4 + 18;
@@ -1433,6 +1675,8 @@
     const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
     const step = (now) => {
       const k = Math.min(1, (now - t0) / ms);
+      const cur = viz.paths.get(key); // the wire moved (dragged): keep flying on it
+      if (cur && cur !== it.d) { it.d = cur; track.setAttribute("d", cur); len = track.getTotalLength(); }
       const p = track.getPointAtLength((it.reverse ? 1 - ease(k) : ease(k)) * len);
       body.setAttribute("transform", `translate(${p.x},${p.y})`);
       if (k < 1 && g.isConnected) requestAnimationFrame(step);
@@ -1445,6 +1689,421 @@
     requestAnimationFrame(step);
   }
   function vizHot(key) { $("map").querySelector(`[data-k="${CSS.escape(key)}"]`)?.classList.toggle("hot", Boolean(viz.hot.get(key))); }
+
+  // ---------- camera ----------
+  // One transform on a root group: wires, packets and hit-testing share world space, and
+  // text stays vector-sharp at every zoom. Camera changes never re-layout.
+  const KMIN = 0.3, KMAX = 2, FIT_MAX = 1;
+  const stageSize = () => { const st = $("stage"); return { vw: st.clientWidth, vh: st.clientHeight }; };
+  function camApply() {
+    if (!viz.g) return;
+    const { x, y, k } = viz.cam;
+    const dpr = window.devicePixelRatio || 1;
+    const sx = viz.gesture ? x : Math.round(x * dpr) / dpr, sy = viz.gesture ? y : Math.round(y * dpr) / dpr;
+    viz.g.cam.setAttribute("transform", `translate(${sx},${sy}) scale(${k})`);
+    // Dot grid: one screen pixel per dot, spacing stepping in powers of two as you zoom.
+    let s = 24; while (s * k < 14) s *= 2; while (s * k >= 48) s /= 2;
+    viz.g.pat.setAttribute("width", s); viz.g.pat.setAttribute("height", s);
+    viz.g.pat.setAttribute("patternTransform", `translate(${sx},${sy}) scale(${k})`);
+    viz.g.dot.setAttribute("cx", 0); viz.g.dot.setAttribute("cy", 0); viz.g.dot.setAttribute("r", 1 / k);
+    popPlace(); ctlSync();
+  }
+  function camSchedule() { if (!viz.camFrame) viz.camFrame = requestAnimationFrame(() => { viz.camFrame = 0; camApply(); }); }
+  function camTo(x, y, k, animate) {
+    const c = viz.cam;
+    cancelAnimationFrame(viz.camAnim || 0);
+    if (!animate || calm.matches) { Object.assign(c, { x, y, k }); camApply(); return; }
+    const from = { x: c.x, y: c.y, k: c.k }, t0 = performance.now(), ms = 220;
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - t, 3);
+      c.x = from.x + (x - from.x) * e; c.y = from.y + (y - from.y) * e; c.k = from.k + (k - from.k) * e;
+      camApply();
+      if (t < 1) viz.camAnim = requestAnimationFrame(step);
+    };
+    viz.camAnim = requestAnimationFrame(step);
+  }
+  const clampK = (k) => Math.min(KMAX, Math.max(KMIN, k));
+  function zoomAt(sx, sy, k2, animate) {
+    const c = viz.cam; k2 = clampK(k2);
+    const wx = (sx - c.x) / c.k, wy = (sy - c.y) / c.k;
+    camTo(sx - wx * k2, sy - wy * k2, k2, animate);
+  }
+  function manual() { viz.cam.auto = false; viz.cam.follow = null; }
+  function zoomBy(f) { const { vw, vh } = stageSize(); manual(); zoomAt(vw / 2, vh / 2, viz.cam.k * f, true); }
+  function fitView(b, animate) {
+    const { vw, vh } = stageSize();
+    if (!vw || !vh || !b || !b.w) return;
+    const k = clampK(Math.min((vw - 16) / b.w, (vh - 16) / b.h, FIT_MAX));
+    camTo((vw - b.w * k) / 2 - b.x * k, (vh - b.h * k) / 2 - b.y * k, k, animate);
+  }
+  function agentBounds(task) {
+    const L = viz.L, P = L && L.pos.get(task);
+    if (!P) return null;
+    let x0 = P.x, y0 = P.y, x1 = P.x + P.w, y1 = P.y + P.h;
+    for (const [name, F] of L.fpos) {
+      const f = viz.files.get(name);
+      if (f && f.by.has(task)) { x0 = Math.min(x0, F.x); y0 = Math.min(y0, F.y); x1 = Math.max(x1, F.x + F.w); y1 = Math.max(y1, F.y + F.h); }
+    }
+    return { x: x0 - 48, y: y0 - 48, w: x1 - x0 + 96, h: y1 - y0 + 96 };
+  }
+  const boundsKey = (b) => { const { vw, vh } = stageSize(); return `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}|${vw}x${vh}`; };
+  // Fit while the user has not moved the camera; follow one agent if asked; otherwise
+  // never fight the user (the Fit button shows a dot when there is activity off screen).
+  function vizAutoCam() {
+    const c = viz.cam, L = viz.L;
+    if (!L || viz.drag) return;
+    const b = c.follow ? agentBounds(c.follow) : c.auto ? L.bounds : null;
+    if (!b) return;
+    const key = `${c.follow || ""}|${boundsKey(b)}`;
+    if (key === viz.fitKey) return;
+    const first = !viz.fitKey;
+    viz.fitKey = key;
+    fitView(b, !first);
+  }
+  function ctlSync() {
+    const z = $("mz-pct"); if (!z) return;
+    z.textContent = `${Math.round(viz.cam.k * 100)}%`;
+    $("mz-reset").disabled = !viz.user.pinned;
+    let off = false;
+    if (!viz.cam.auto && !viz.cam.follow && viz.L) {
+      const { vw, vh } = stageSize(), c = viz.cam;
+      for (const a of viz.agents.values()) {
+        const P = a.state === "busy" && viz.L.pos.get(a.task); if (!P) continue;
+        const x0 = P.x * c.k + c.x, y0 = P.y * c.k + c.y;
+        if (x0 + P.w * c.k < 0 || y0 + P.h * c.k < 0 || x0 > vw || y0 > vh) off = true;
+      }
+    }
+    $("mz-fit").classList.toggle("news", off);
+    $("mz-fit").title = off ? "Fit to view (an agent is working off screen)" : "Fit to view (F)";
+  }
+
+  // ---------- hover and selection ----------
+  // Hovering or selecting an agent lights up its channel and its files; hovering a file
+  // lights up the agents that touched it. Kept in state, since renders replace nodes.
+  function vizHighlight() {
+    const g = viz.g && viz.g.cam; if (!g) return;
+    const id = viz.hover || (viz.sel ? `a:${viz.sel}` : null);
+    const nodes = new Set(), paths = new Set();
+    if (id && id.startsWith("a:")) {
+      const t = id.slice(2); nodes.add(id).add("c"); paths.add(`c:${t}`);
+      for (const f of viz.files.values()) if (f.by.has(t)) { nodes.add(`f:${f.name}`); paths.add(`f:${t}:${f.name}`); }
+    } else if (id && id.startsWith("f:")) {
+      const f = viz.files.get(id.slice(2)); nodes.add(id).add("c");
+      if (f) for (const t of f.by.keys()) { nodes.add(`a:${t}`); paths.add(`f:${t}:${f.name}`).add(`c:${t}`); }
+    }
+    const on = nodes.size > 0;
+    g.classList.toggle("focusing", on);
+    if (!on) return;
+    g.querySelectorAll("[data-node]").forEach((n) => n.classList.toggle("rel", nodes.has(n.dataset.node)));
+    g.querySelectorAll("path[data-k]").forEach((p) => p.classList.toggle("rel", paths.has(p.dataset.k)));
+  }
+  function lastReason(task) {
+    for (let i = state.events.length - 1; i >= 0; i--) { const e = state.events[i]; if (e.task === task && e.kind === "run_start") return e.model_reason || null; }
+    return null;
+  }
+  function popOpen(task, focusIt) {
+    viz.sel = task; popRender();
+    $("mappop").hidden = false; popPlace(); vizSchedule();
+    if (focusIt) $("mappop").querySelector(".acts button")?.focus();
+  }
+  function popClose(refocus) {
+    const was = viz.sel; viz.sel = null; $("mappop").hidden = true; vizSchedule();
+    if (refocus && was) requestAnimationFrame(() => $("map").querySelector(`[data-node="a:${CSS.escape(was)}"]`)?.focus({ preventScroll: true }));
+  }
+  function popSig() {
+    const a = viz.agents.get(viz.sel); if (!a) return "";
+    const t = taskOf(a.task);
+    const files = [...viz.files.values()].filter((f) => f.by.has(a.task)).map((f) => `${f.name}:${count(f.by.get(a.task))}`).join(",");
+    return [a.name, a.title, a.caption, a.model, a.state, a.ended, t && t.status, viz.cam.follow === a.task, viz.replay ? 1 : 0, lastReason(a.task), files].join("|");
+  }
+  function popRefresh() {
+    if (!viz.sel) return;
+    if (!viz.agents.has(viz.sel)) { popClose(); return; }
+    if (!viz.drag && !viz.popHover && !$("mappop").contains(document.activeElement) && popSig() !== viz.popSigLast) popRender();
+    popPlace();
+  }
+  function popRender() {
+    const a = viz.agents.get(viz.sel); if (!a) return;
+    const t = taskOf(a.task), box = $("mappop");
+    box.replaceChildren();
+    const x = el("button", "x", "×"); x.type = "button"; x.dataset.act = "close"; x.setAttribute("aria-label", "Close details");
+    const h = el("h3", null, a.name); h.id = "mappop-h";
+    box.append(x, h, el("p", "t", a.title));
+    const dl = el("dl");
+    const row = (k, v, cls) => { dl.append(el("dt", null, k)); const dd = el("dd", cls || null, typeof v === "string" ? v : ""); if (typeof v !== "string") dd.append(v); dl.append(dd); };
+    row("Status", t ? statusText(t.status) : a.state === "busy" ? "Working" : "Idle");
+    row("Model", modelName(a.model), "mono");
+    const why = lastReason(a.task); if (why) row("Why", why);
+    row("Now", a.caption);
+    const tm = el("span");
+    if (a.since && !a.ended && !viz.replay) { tm.dataset.since = a.since; tm.textContent = dur((Date.now() - new Date(a.since)) / 1000); }
+    else tm.textContent = a.since && a.ended ? dur((new Date(a.ended) - new Date(a.since)) / 1000) : "Not started";
+    row("Time", tm);
+    box.append(dl);
+    const mine = [...viz.files.values()].filter((f) => f.by.has(a.task)).sort((p, q) => q.at - p.at);
+    if (mine.length) {
+      box.append(el("p", "sub", `Files (${mine.length})`));
+      const ul = el("ul", "files");
+      for (const f of mine.slice(0, 12)) {
+        const li = el("li"), b = el("button", null, f.name); b.type = "button"; b.dataset.file = f.name;
+        li.append(b, el("span", "c", count(f.by.get(a.task)))); ul.append(li);
+      }
+      box.append(ul);
+    }
+    const acts = el("div", "acts");
+    const mk = (label, act, cls) => { const b = el("button", `btn${cls ? ` ${cls}` : ""}`, label); b.type = "button"; b.dataset.act = act; acts.append(b); };
+    viz.popSigLast = popSig();
+    mk("Open transcript", "transcript");
+    mk(viz.cam.follow === a.task ? "Stop following" : "Follow", "follow");
+    if (a.state === "busy" && !viz.replay) mk("Stop agent", "stop", "danger");
+    box.append(acts);
+  }
+  function popPlace() {
+    const box = $("mappop");
+    if (box.hidden || !viz.sel || !viz.L) return;
+    const P = viz.L.pos.get(viz.sel); if (!P) return;
+    const c = viz.cam, { vw, vh } = stageSize(), bw = box.offsetWidth, bh = box.offsetHeight, m = 8, gap = 12;
+    // The card on screen; the panel goes to its right, left, below or above, whichever
+    // fits without covering it. If none does, it sits in the corner farthest from the card.
+    const x0 = P.x * c.k + c.x, y0 = P.y * c.k + c.y, x1 = x0 + P.w * c.k, y1 = y0 + P.h * c.k;
+    const clampY = (y) => Math.max(m, Math.min(y, vh - bh - m)), clampX = (x) => Math.max(m, Math.min(x, vw - bw - m));
+    const spots = [
+      [x1 + gap, clampY(y0)], [x0 - gap - bw, clampY(y0)],
+      [clampX(x0), y1 + gap], [clampX(x0), y0 - gap - bh],
+    ];
+    const ctl = $("mapctl"), cx0 = ctl.offsetLeft, cy0 = ctl.offsetTop, cx1 = cx0 + ctl.offsetWidth, cy1 = cy0 + ctl.offsetHeight;
+    const apart = (x, y, ax0, ay0, ax1, ay1) => x + bw <= ax0 || x >= ax1 || y + bh <= ay0 || y >= ay1;
+    const fits = ([x, y]) => x >= m && y >= m && x + bw <= vw - m && y + bh <= vh - m && apart(x, y, x0, y0, x1, y1) && apart(x, y, cx0 - 4, cy0 - 4, cx1, cy1);
+    const [left, top] = spots.find(fits) || [x0 + P.w * c.k / 2 > vw / 2 ? m : vw - bw - m, y0 + P.h * c.k / 2 > vh / 2 ? m : vh - bh - m];
+    box.style.left = `${left}px`; box.style.top = `${top}px`;
+  }
+  function openTranscript(task) {
+    vizStopReplay();
+    state.selected = task;
+    renderTasks(); renderHead(); renderStats(); renderDocs(); rebuildFeed();
+    popClose(); vizShow(false); $("tab-transcript").focus();
+  }
+  async function stopTask(task) {
+    if (!confirm("Stop this agent's current run? Claude will see it as stopped.")) return;
+    try { await api(`/api/cancel?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task }) }); }
+    catch (e) { alert(e.message); }
+  }
+  $("mappop").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const task = viz.sel;
+    if (b.dataset.file) { openFile(b.dataset.file); return; }
+    if (b.dataset.act === "close") popClose(true);
+    else if (b.dataset.act === "transcript") openTranscript(task);
+    else if (b.dataset.act === "stop") stopTask(task);
+    else if (b.dataset.act === "follow") {
+      if (viz.cam.follow === task) viz.cam.follow = null; else { viz.cam.follow = task; viz.cam.auto = false; viz.fitKey = null; }
+      popRender(); vizSchedule(); popOpenFocus("follow");
+    }
+  });
+  function popOpenFocus(act) { $("mappop").querySelector(`[data-act="${act}"]`)?.focus(); }
+  $("mappop").addEventListener("pointerenter", () => { viz.popHover = true; });
+  $("mappop").addEventListener("pointerleave", () => { viz.popHover = false; popRefresh(); });
+  $("mappop").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); popClose(true); } });
+
+  // ---------- user layout ----------
+  const layoutKey = () => `agb.map.v1:${state.project || ""}`;
+  const freshUser = () => ({ pinned: false, claude: null, agents: new Map(), files: new Map() });
+  function vizLoadLayout() {
+    viz.user = freshUser();
+    Object.assign(viz.cam, { auto: true, follow: null });
+    viz.fitKey = null; viz.sel = null; viz.hover = null; $("mappop").hidden = true;
+    try {
+      const s = JSON.parse(localStorage.getItem(layoutKey()) || "null");
+      if (s && s.v === 1) {
+        viz.user.pinned = true; viz.user.claude = s.claude || null;
+        for (const [k, p] of Object.entries(s.agents || {})) viz.user.agents.set(k, p);
+        for (const [k, p] of Object.entries(s.files || {})) viz.user.files.set(k, p);
+      }
+    } catch { /* storage unavailable */ }
+  }
+  let saveTimer = 0;
+  function vizSaveLayout() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        const U = viz.user;
+        localStorage.setItem(layoutKey(), JSON.stringify({ v: 1, claude: U.claude, agents: Object.fromEntries([...U.agents].slice(-100)), files: Object.fromEntries([...U.files].slice(-100)) }));
+      } catch { /* storage full or unavailable */ }
+    }, 300);
+  }
+  function vizResetLayout() {
+    viz.user = freshUser();
+    try { localStorage.removeItem(layoutKey()); } catch { /* ignore */ }
+    Object.assign(viz.cam, { auto: true, follow: null }); viz.fitKey = "reset";
+    vizSchedule();
+  }
+  // The first drag freezes the current arrangement, so nothing shifts under the user.
+  function pinAll() {
+    const U = viz.user, L = viz.L;
+    if (!L || L.narrow) return;
+    U.pinned = true;
+    if (!U.claude) U.claude = { x: L.C.x, y: L.C.y };
+    for (const [t, P] of L.pos) if (!U.agents.has(t)) U.agents.set(t, { x: P.x, y: P.y });
+    for (const [n, F] of L.fpos) if (!U.files.has(n)) U.files.set(n, { x: F.x, y: F.y });
+  }
+  function userPos(id) {
+    const U = viz.user;
+    if (id === "c") return U.claude;
+    if (id.startsWith("a:")) return U.agents.get(id.slice(2));
+    if (id.startsWith("f:")) return U.files.get(id.slice(2));
+    return null;
+  }
+
+  // ---------- input ----------
+  const stage = $("stage");
+  const pointers = new Map();
+  let gest = null, spaceDown = false, hoverTimer = 0;
+  const local = (e) => { const r = (gest && gest.rect) || stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const toWorld = (p) => ({ x: (p.x - viz.cam.x) / viz.cam.k, y: (p.y - viz.cam.y) / viz.cam.k });
+  const onUi = (e) => e.target.closest && e.target.closest(".mapctl, .mappop");
+  stage.addEventListener("pointerdown", (e) => {
+    if (!viz.on || onUi(e)) return;
+    if (e.pointerType === "mouse" && e.button > 2) return;
+    hoverAt(e); // a click may arrive without a move first
+    pointers.set(e.pointerId, local(e));
+    try { stage.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    if (pointers.size === 2) {
+      // second finger: pinch (cancels a node drag)
+      const [a, b] = [...pointers.values()];
+      gest = { type: "pinch", rect: stage.getBoundingClientRect(), d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, k0: viz.cam.k, m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, cam0: { ...viz.cam } };
+      viz.drag = null; viz.gesture = true; manual();
+      return;
+    }
+    const nodeEl = e.target.closest("[data-node]");
+    const forcePan = spaceDown || e.button === 1 || e.button === 2;
+    gest = { type: "press", id: e.pointerId, rect: stage.getBoundingClientRect(), p0: local(e), node: forcePan || !nodeEl ? null : nodeEl.dataset.node, moved: false, touch: e.pointerType === "touch", cam0: { ...viz.cam } };
+    if (e.button === 1) e.preventDefault();
+    if (!nodeEl || forcePan) stage.focus({ preventScroll: true });
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!viz.on) return;
+    if (!gest) { hoverAt(e); return; }
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, local(e));
+    if (gest.type === "pinch") {
+      if (pointers.size < 2) return;
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const c0 = gest.cam0, k = clampK(gest.k0 * (d / gest.d0));
+      const wx = (gest.m0.x - c0.x) / c0.k, wy = (gest.m0.y - c0.y) / c0.k;
+      Object.assign(viz.cam, { x: m.x - wx * k, y: m.y - wy * k, k }); camSchedule();
+      return;
+    }
+    if (e.pointerId !== gest.id) return;
+    const p = local(e), dx = p.x - gest.p0.x, dy = p.y - gest.p0.y;
+    if (!gest.moved) {
+      if (Math.hypot(dx, dy) < (gest.touch ? 8 : 4)) return;
+      gest.moved = true; viz.gesture = true;
+      if (gest.node && viz.L && !viz.L.narrow) {
+        pinAll();
+        const start = userPos(gest.node);
+        if (start) { gest.type = "drag"; gest.start = { ...start }; gest.w0 = toWorld(gest.p0); viz.drag = gest.node; viz.hover = gest.node; manual(); }
+      }
+      if (gest.type !== "drag") { gest.type = "pan"; stage.classList.add("panning"); manual(); }
+    }
+    if (gest.type === "pan") {
+      viz.cam.x = gest.cam0.x + dx; viz.cam.y = gest.cam0.y + dy; camSchedule();
+    } else if (gest.type === "drag") {
+      const w = toWorld(p), pos = userPos(gest.node);
+      let nx = gest.start.x + (w.x - gest.w0.x), ny = gest.start.y + (w.y - gest.w0.y);
+      if (!e.altKey) { nx = Math.round(nx / 8) * 8; ny = Math.round(ny / 8) * 8; }
+      if (pos && (pos.x !== nx || pos.y !== ny)) { pos.x = nx; pos.y = ny; vizSchedule(); }
+    }
+  });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (!gest) return;
+    if (gest.type === "pinch") { if (pointers.size < 2) { gest = null; viz.gesture = false; camApply(); } return; }
+    if (e.pointerId !== gest.id) return;
+    const g = gest; gest = null; viz.gesture = false; stage.classList.remove("panning");
+    if (g.type === "drag") { viz.drag = null; vizSaveLayout(); vizSchedule(); return; }
+    if (g.type === "pan") { camApply(); return; }
+    if (e.type === "pointerup" && !g.moved) clickNode(g.node);
+  };
+  stage.addEventListener("pointerup", endPointer);
+  stage.addEventListener("pointercancel", endPointer);
+  stage.addEventListener("contextmenu", (e) => { if (viz.on && !onUi(e)) e.preventDefault(); });
+  function clickNode(id) {
+    if (!id) { if (viz.sel) popClose(); return; }
+    if (id.startsWith("a:")) { viz.hover = null; popOpen(id.slice(2)); }
+    else if (id.startsWith("f:")) openFile(id.slice(2));
+  }
+  function hoverAt(e) {
+    const id = e.target.closest && e.target.closest("[data-node]")?.dataset.node;
+    clearTimeout(hoverTimer);
+    if (id) { if (viz.hover !== id) { viz.hover = id === "c" ? null : id; vizHighlight(); } }
+    else if (viz.hover) hoverTimer = setTimeout(() => { viz.hover = null; vizHighlight(); }, 80);
+  }
+  stage.addEventListener("pointerleave", () => { if (!gest && viz.hover) { viz.hover = null; vizHighlight(); } });
+  stage.addEventListener("wheel", (e) => {
+    if (!viz.on || e.target.closest(".mappop")) return;
+    e.preventDefault();
+    const { vh } = stageSize();
+    let dx = e.deltaX, dy = e.deltaY;
+    if (e.deltaMode === 1) { dx *= 16; dy *= 16; } else if (e.deltaMode === 2) { dx *= vh; dy *= vh; }
+    manual();
+    // The wheel zooms, whatever the mouse (notched, smooth, high-resolution) and on
+    // trackpads too; moving around is a drag. Shift+wheel and sideways swipes pan.
+    // A trackpad pinch arrives as Ctrl+wheel with small deltas: zoom it a little faster.
+    if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) {
+      if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+      viz.cam.x -= dx; viz.cam.y -= dy; camSchedule();
+      return;
+    }
+    const p = local(e);
+    const rate = (e.ctrlKey || e.metaKey) && Math.abs(dy) < 50 ? 0.01 : 0.0025;
+    zoomAt(p.x, p.y, viz.cam.k * 2 ** (-dy * rate));
+  }, { passive: false });
+  // Safari trackpad pinch
+  let gk0 = 1;
+  stage.addEventListener("gesturestart", (e) => { e.preventDefault(); gk0 = viz.cam.k; manual(); });
+  stage.addEventListener("gesturechange", (e) => { e.preventDefault(); const p = local(e); zoomAt(p.x, p.y, gk0 * e.scale); });
+  stage.addEventListener("dblclick", (e) => {
+    if (!viz.on || onUi(e)) return;
+    const id = e.target.closest("[data-node]")?.dataset.node;
+    if (id && id.startsWith("a:")) { manual(); const b = agentBounds(id.slice(2)); if (b) fitView(b, true); return; }
+    if (!id) { manual(); const p = local(e); zoomAt(p.x, p.y, viz.cam.k * (e.shiftKey ? 0.5 : 2), true); }
+  });
+  stage.addEventListener("keydown", (e) => {
+    if (!viz.on || onUi(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+    const node = e.target.closest && e.target.closest("[data-node]")?.dataset.node;
+    const { vw, vh } = stageSize();
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (e.key === "+" || e.key === "=") zoomBy(1.25);
+    else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.25);
+    else if (e.key === "0") { manual(); zoomAt(vw / 2, vh / 2, 1, true); }
+    else if (e.key === "f" || e.key === "F") { Object.assign(viz.cam, { auto: true, follow: null }); viz.fitKey = "fit"; vizSchedule(); }
+    else if (arrows[e.key]) {
+      const [ax, ay] = arrows[e.key], step = e.shiftKey ? 40 : 8;
+      if (node && viz.L && !viz.L.narrow) { pinAll(); manual(); const p = userPos(node); if (p) { p.x += ax * step; p.y += ay * step; vizSaveLayout(); vizSchedule(); } }
+      else { manual(); viz.cam.x -= ax * (e.shiftKey ? 240 : 80); viz.cam.y -= ay * (e.shiftKey ? 240 : 80); camSchedule(); }
+    } else if ((e.key === "Enter" || e.key === " ") && node) {
+      if (node.startsWith("a:")) popOpen(node.slice(2), true);
+      else if (node.startsWith("f:")) openFile(node.slice(2));
+    } else if (e.key === " " && e.target === stage) { spaceDown = true; stage.classList.add("panready"); }
+    else if (e.key === "Escape") {
+      if (viz.sel) popClose(true); else if (viz.cam.follow) { viz.cam.follow = null; ctlSync(); } else if (viz.hover) { viz.hover = null; vizHighlight(); } else return;
+    } else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  const releaseSpace = () => { spaceDown = false; stage.classList.remove("panready"); };
+  window.addEventListener("blur", releaseSpace);
+  document.addEventListener("visibilitychange", releaseSpace);
+  stage.addEventListener("keyup", (e) => { if (e.key === " ") { spaceDown = false; stage.classList.remove("panready"); } });
+  $("mapctl").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const { vw, vh } = stageSize();
+    if (b.id === "mz-in") zoomBy(1.25);
+    else if (b.id === "mz-out") zoomBy(1 / 1.25);
+    else if (b.id === "mz-pct") { manual(); zoomAt(vw / 2, vh / 2, 1, true); }
+    else if (b.id === "mz-fit") { Object.assign(viz.cam, { auto: true, follow: null }); viz.fitKey = "fit"; vizSchedule(); }
+    else if (b.id === "mz-reset") vizResetLayout();
+  });
 
   // ---------- activity log ----------
   const rel0 = (ts) => { const s = Math.max(0, (new Date(ts) - new Date(viz.t0 || ts)) / 1000); return `+${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`; };
@@ -1681,8 +2340,14 @@
     document.querySelectorAll(".speed button").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
     vizHeader();
   });
-  new ResizeObserver(() => vizSchedule()).observe($("stage"));
-  setInterval(() => { if (viz.on && !document.hidden) vizSchedule(); }, 5000); // fade old wires
+  let stageWas = null;
+  new ResizeObserver(() => {
+    const { vw, vh } = stageSize();
+    if (stageWas && !viz.cam.auto && !viz.cam.follow) { viz.cam.x += (vw - stageWas.vw) / 2; viz.cam.y += (vh - stageWas.vh) / 2; camApply(); }
+    stageWas = { vw, vh };
+    vizSchedule();
+  }).observe($("stage"));
+  setInterval(() => { if (viz.on && !document.hidden && !$("map").contains(document.activeElement)) vizSchedule(); }, 5000); // fade old wires
 
   // ---------- boot ----------
   const syncHeader = () => document.documentElement.style.setProperty("--header-h", `${$("top").offsetHeight}px`);

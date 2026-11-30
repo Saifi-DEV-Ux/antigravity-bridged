@@ -60,10 +60,31 @@ function insideProject(root, file) {
 
 function readTextSafe(file) { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } }
 
+// Messages carry text from agents and task titles: strip anything a notification could
+// render as a link (VS Code turns [label](command:...) into a clickable command).
+const plain = (s, max = 220) => String(s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/[[\]()<>`]/g, '').slice(0, max);
 function notify(kind, message, ...actions) {
   if (!cfg().get('notifications')) return Promise.resolve(undefined);
   const fn = kind === 'warn' ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
-  return fn(message, ...actions);
+  return fn(plain(message), ...actions);
+}
+
+// Claude's and the user's events are signed by the bridge (timeline-key in the user's
+// folder); unsigned or forged ones, which an agent could append, are ignored.
+let timelineKeyCache;
+function timelineKey() {
+  if (timelineKeyCache === undefined) {
+    const k = readTextSafe(path.join(os.homedir(), '.antigravity-bridged', 'timeline-key'));
+    timelineKeyCache = k && /^[a-f0-9]{64}$/.test(k.trim()) ? k.trim() : null;
+  }
+  return timelineKeyCache;
+}
+function trustedEvent(ev) {
+  if (!ev || typeof ev !== 'object') return false;
+  if (ev.actor !== 'claude' && ev.actor !== 'user') return true;
+  const key = timelineKey(); if (!key || typeof ev.sig !== 'string') return false;
+  const { sig, ...body } = ev;
+  return sig === require('crypto').createHmac('sha256', key).update(JSON.stringify(body)).digest('hex').slice(0, 32);
 }
 
 // ---------- status bar ----------
@@ -97,9 +118,22 @@ function ping() {
   });
 }
 
+// A console script is only run if it is a local console.js next to the bridge's index.js
+// (never a network path: on Windows that would also leak the user's credentials).
+function okScript(p) {
+  if (!p || typeof p !== 'string' || /^(\\\\|\/\/)/.test(p) || !path.isAbsolute(p)) return false;
+  return path.basename(p) === 'console.js' && fs.existsSync(p) && fs.existsSync(path.join(path.dirname(p), 'index.js'));
+}
 function findConsoleScript() {
   const set = cfg().get('serverPath');
-  if (set && fs.existsSync(set)) return set;
+  if (okScript(set)) return set;
+  // Installed as a Claude Code plugin: the newest cached version.
+  const cache = path.join(os.homedir(), '.claude', 'plugins', 'cache', 'antigravity-bridged', 'antigravity-bridged');
+  try {
+    const vers = fs.readdirSync(cache).filter((v) => /^\d+\.\d+\.\d+$/.test(v))
+      .sort((a, b) => a.split('.').map(Number).reduce((r, x, i) => r || x - b.split('.').map(Number)[i], 0)).reverse();
+    for (const v of vers) { const c = path.join(cache, v, 'server', 'console.js'); if (okScript(c)) return c; }
+  } catch { /* not installed as a plugin */ }
   // Claude Code keeps MCP servers in ~/.claude.json: find the bridge's index.js there.
   const claudeJson = readTextSafe(path.join(os.homedir(), '.claude.json'));
   if (claudeJson) {
@@ -112,7 +146,7 @@ function findConsoleScript() {
         const idx = srv && Array.isArray(srv.args) && srv.args.find((a) => /index\.js$/.test(a));
         if (idx) {
           const c = path.join(path.dirname(idx), 'console.js');
-          if (fs.existsSync(c)) return c;
+          if (okScript(c)) return c;
         }
         for (const v of Object.values(o)) if (v && typeof v === 'object') stack.push(v);
       }
@@ -156,7 +190,7 @@ async function openConsole(projectDir, { reveal = true } = {}) {
   }
   panel = vscode.window.createWebviewPanel('antigravityBridged.console', 'Bridge · Live',
     { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-    { enableScripts: true, retainContextWhenHidden: true });
+    { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
   panelProject = projectDir;
   panelTheme = ideTheme();
   panel.webview.html = panelHtml(url);
@@ -169,9 +203,17 @@ function ideTheme() {
   const k = vscode.window.activeColorTheme && vscode.window.activeColorTheme.kind;
   return k === 1 || k === 4 ? 'light' : 'dark'; // 1 Light, 4 HighContrastLight
 }
+// The console's key, written by the bridge to ~/.antigravity-bridged/console-token.
+function consoleKey() {
+  try {
+    const t = fs.readFileSync(path.join(os.homedir(), '.antigravity-bridged', 'console-token'), 'utf8').trim();
+    return /^[a-f0-9]{48}$/.test(t) ? t : '';
+  } catch { return ''; }
+}
 function consoleUrl(projectDir) {
   const q = new URLSearchParams({ theme: ideTheme() });
   if (projectDir) q.set('project', projectDir);
+  const key = consoleKey(); if (key) q.set('t', key);
   return `http://localhost:${port()}/?${q}`;
 }
 
@@ -263,6 +305,7 @@ class Tracker {
       for (const l of lines) {
         if (!l.trim()) continue;
         let ev; try { ev = JSON.parse(l); } catch { continue; }
+        if (!trustedEvent(ev)) continue;
         try { this.handle(ev); } catch (e) { output.appendLine(`! ${e.message}`); }
       }
     } finally { fs.closeSync(fd); }

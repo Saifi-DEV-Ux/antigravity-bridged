@@ -7,10 +7,12 @@
 //   node server/console.js            (port 4590, or AGB_CONSOLE_PORT)
 
 const http = require('http');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
 const bridge = require('./bridge');
+const providers = require('./providers');
+const { makeSandbox } = require('./harness');
 const pkg = require('../package.json');
 
 const PORT = Number(process.env.AGB_CONSOLE_PORT) || 4590;
@@ -18,6 +20,13 @@ const HOST = '127.0.0.1';
 const UI_FILE = path.join(__dirname, 'console.html');
 const MAX_FILE_BYTES = 400 * 1024;
 const MAX_BODY_BYTES = 16 * 1024;
+const MAX_STREAMS = 32;
+let streams = 0;
+// The page's inline scripts are allowed by hash, so no injected script could run.
+const UI_HTML = fs.readFileSync(UI_FILE);
+const SCRIPT_HASHES = [...UI_HTML.toString('utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)]
+  .map((m) => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
+const CSP = `default-src 'self'; script-src ${SCRIPT_HASHES}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'self' vscode-webview: vscode-file:`;
 
 // ---------- helpers ----------
 
@@ -41,6 +50,15 @@ function trusted(req, { write = false } = {}) {
     return false; // browsers always send Origin on POST from a page
   }
   return true;
+}
+
+// The key from bridge.consoleToken(), in the X-AGB-Token header or (for the event
+// stream, which cannot send headers) the t query parameter. Compared in constant time.
+const TOKEN = bridge.newConsoleToken();
+function authorized(req, url) {
+  const got = String(req.headers['x-agb-token'] || url.searchParams.get('t') || '');
+  const a = Buffer.from(got), b = Buffer.from(TOKEN);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 // Only projects the bridge has worked in can be opened.
@@ -97,32 +115,19 @@ function stateSignature(projectDir) {
       const st = fs.statSync(path.join(dir, f)); sig += `${f}:${st.mtimeMs};`;
     }
   } catch { /* none yet */ }
-  try { sig += `cfg:${fs.statSync(path.join(bridge.paths(projectDir).root, 'config.json')).mtimeMs}`; } catch { /* none */ }
+  try { sig += `cfg:${fs.statSync(bridge.configFile(projectDir)).mtimeMs}`; } catch { /* none */ }
   return sig;
 }
 
-// ---------- models (cached; `agy models` takes a few seconds) ----------
+// ---------- models (cached; listing them can take a few seconds) ----------
 
 let modelCache = null;
 let modelCacheAt = 0;
-function getModels() {
-  if (modelCache && Date.now() - modelCacheAt < 10 * 60 * 1000) return Promise.resolve(modelCache);
-  return new Promise((resolve) => {
-    let agy; try { agy = bridge.findAgy(); } catch { resolve([]); return; }
-    const [cmd, args] = agy.endsWith('.js') ? [process.execPath, [agy, 'models']] : [agy, ['models']];
-    const child = spawn(cmd, args, { windowsHide: true });
-    let out = '';
-    const timer = setTimeout(() => child.kill(), 60000);
-    child.stdout.on('data', (d) => { out += d; });
-    child.on('close', () => {
-      clearTimeout(timer);
-      const list = out.split(/\r?\n/).map((l) => l.split('\t')).filter((x) => x.length >= 2 && /^[\w.:-]+$/.test(x[0].trim()))
-        .map(([id, name]) => ({ id: id.trim(), name: name.trim() }));
-      if (list.length) { modelCache = list; modelCacheAt = Date.now(); }
-      resolve(list);
-    });
-    child.on('error', () => { clearTimeout(timer); resolve([]); });
-  });
+async function getModels() {
+  if (modelCache && Date.now() - modelCacheAt < 10 * 60 * 1000) return modelCache;
+  const list = await providers.listModels();
+  if (list.length) { modelCache = list; modelCacheAt = Date.now(); }
+  return list;
 }
 
 // ---------- history backfill ----------
@@ -178,6 +183,9 @@ function backfill(projectDir, events) {
 // ---------- live stream (Server-Sent Events) ----------
 
 function stream(req, res, projectDir) {
+  if (streams >= MAX_STREAMS) return json(res, 503, { error: 'Too many open consoles' });
+  streams++;
+  req.on('close', () => { streams--; });
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -189,6 +197,7 @@ function stream(req, res, projectDir) {
   let carry = '';
   let lastSig = '';
   const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const key = bridge.timelineKey();
 
   const pump = () => {
     let st; try { st = fs.statSync(file); } catch { return; }
@@ -204,7 +213,7 @@ function stream(req, res, projectDir) {
       const lines = text.split('\n');
       carry = lines.pop();
       const events = [];
-      for (const l of lines) { if (l.trim()) { try { events.push(JSON.parse(l)); } catch { /* skip */ } } }
+      for (const l of lines) { if (l.trim()) { try { const e = JSON.parse(l); if (bridge.trustedEvent(e, key)) events.push(e); } catch { /* skip */ } } }
       if (events.length) send('timeline', events);
     } finally { fs.closeSync(fd); }
   };
@@ -220,7 +229,7 @@ function stream(req, res, projectDir) {
     const text = fs.readFileSync(file, 'utf8').slice(0, st.size);
     offset = Buffer.byteLength(text, 'utf8');
     const events = [];
-    for (const l of text.split('\n')) { if (l.trim()) { try { events.push(JSON.parse(l)); } catch { /* skip */ } } }
+    for (const l of text.split('\n')) { if (l.trim()) { try { const e = JSON.parse(l); if (bridge.trustedEvent(e, key)) events.push(e); } catch { /* skip */ } } }
     send('timeline', backfill(projectDir, events));
   } catch {
     send('timeline', backfill(projectDir, []));
@@ -233,21 +242,23 @@ function stream(req, res, projectDir) {
 
 // ---------- files the agent touched ----------
 
+// Same rules as the agents' sandbox: canonical real path inside the project, no .git,
+// node_modules or secret files under any spelling (case, short names, streams, links).
+function readHead(file, size) {
+  const n = Math.min(size, MAX_FILE_BYTES), buf = Buffer.alloc(n);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, buf, 0, n, 0); } finally { fs.closeSync(fd); }
+  return buf;
+}
 function readProjectFile(projectDir, rel) {
   if (!rel || typeof rel !== 'string') throw new Error('path is required');
-  const abs = path.resolve(projectDir, rel);
-  const inside = abs === projectDir || abs.startsWith(projectDir + path.sep);
-  if (!inside) throw new Error('Path is outside the project');
-  const parts = path.relative(projectDir, abs).split(path.sep);
-  if (parts.some((x) => x === '.git' || x === 'node_modules' || /^\.env/i.test(x))) throw new Error('This file is not shown');
-  const real = fs.realpathSync(abs);
-  const realRoot = fs.realpathSync(projectDir);
-  if (real !== realRoot && !real.startsWith(realRoot + path.sep)) throw new Error('Path is outside the project');
-  const st = fs.statSync(real);
+  let r;
+  try { r = makeSandbox(projectDir).resolve(rel, 'read'); } catch (e) { throw new Error(/outside/.test(e.message) ? 'Path is outside the project' : 'This file is not shown'); }
+  let st; try { st = fs.statSync(r.abs); } catch { throw new Error('No such file'); }
   if (!st.isFile()) throw new Error('Not a file');
-  const buf = fs.readFileSync(real).subarray(0, MAX_FILE_BYTES);
-  if (buf.includes(0)) return { path: rel, binary: true, size: st.size };
-  return { path: path.relative(projectDir, real).split(path.sep).join('/'), size: st.size, truncated: st.size > MAX_FILE_BYTES, text: buf.toString('utf8') };
+  const buf = readHead(r.abs, st.size);
+  if (buf.includes(0)) return { path: r.rel, binary: true, size: st.size };
+  return { path: r.rel, size: st.size, truncated: st.size > MAX_FILE_BYTES, text: buf.toString('utf8') };
 }
 
 function readDoc(projectDir, taskId, which) {
@@ -258,9 +269,11 @@ function readDoc(projectDir, taskId, which) {
   else if (which === 'report') file = p.report;
   else if (/^followup-\d+$/.test(which)) file = path.join(p.tasks, `${id}.${which}.md`);
   else throw new Error('Unknown document');
-  const text = bridge.readText(file);
-  if (text === null) throw new Error('Not written yet');
-  return { task: id, which, text };
+  let r;
+  try { r = makeSandbox(projectDir).resolve(path.relative(projectDir, file), 'read'); } catch { throw new Error('This document is not shown'); }
+  let st; try { st = fs.statSync(r.abs); } catch { throw new Error('Not written yet'); }
+  if (!st.isFile()) throw new Error('Not written yet');
+  return { task: id, which, text: readHead(r.abs, st.size).toString('utf8') };
 }
 
 // ---------- server ----------
@@ -274,13 +287,17 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (req.method === 'GET' && url.pathname === '/') {
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-        'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self' vscode-webview: vscode-file:",
-      });
-      return res.end(fs.readFileSync(UI_FILE));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP });
+      return res.end(UI_HTML);
     }
-    if (url.pathname === '/api/ping') return json(res, 200, { ok: true, app: 'antigravity-bridged-console', version: pkg.version });
+    if (url.pathname === '/api/ping') {
+      // With a nonce, answer with an HMAC of it under the key: whoever started us can tell
+      // this is the real console, not another program squatting the port.
+      const nonce = url.searchParams.get('nonce');
+      const proof = nonce && /^[a-f0-9]{16,64}$/.test(nonce) ? crypto.createHmac('sha256', TOKEN).update(nonce).digest('hex') : undefined;
+      return json(res, 200, { ok: true, app: 'antigravity-bridged-console', version: pkg.version, proof });
+    }
+    if (!authorized(req, url)) return json(res, 401, { error: 'This console needs its key. Open it from Claude (antigravity_console) or the IDE extension.', code: 'key' });
     if (url.pathname === '/api/projects') return json(res, 200, { projects: bridge.listProjects() });
     if (url.pathname === '/api/models') return json(res, 200, { models: await getModels() });
 
@@ -304,7 +321,8 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 404, { error: 'Not found' });
   } catch (e) {
-    return json(res, 400, { error: e.message });
+    const msg = String(e.message || e).replace(/[A-Za-z]:\\[^'"\s]*|\/(?:Users|home|private|var|tmp)\/[^'"\s]*/g, '<path>');
+    return json(res, 400, { error: msg });
   }
 });
 
@@ -312,4 +330,4 @@ server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') { console.error(`Port ${PORT} is busy (the console may already be running).`); process.exit(0); }
   console.error(e); process.exit(1);
 });
-server.listen(PORT, HOST, () => console.log(`Antigravity Bridged console: http://localhost:${PORT}`));
+server.listen(PORT, HOST, () => console.log(`Antigravity Bridged console: http://localhost:${PORT}/?t=${TOKEN}`));
