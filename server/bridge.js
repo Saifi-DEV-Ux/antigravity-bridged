@@ -346,7 +346,7 @@ async function runWorker(projectDir, taskId, runN) {
   // a symlink or junction (macOS: /var -> /private/var), or the other way round, so
   // match against both forms of the project root.
   let realRoot = projectDir;
-  try { realRoot = fs.realpathSync(projectDir); } catch { /* keep as is */ }
+  try { realRoot = (fs.realpathSync.native || fs.realpathSync)(projectDir); } catch { /* keep as is */ }
   const toRel = (abs) => {
     for (const root of [projectDir, realRoot]) {
       const r = path.relative(root, abs);
@@ -357,7 +357,7 @@ async function runWorker(projectDir, taskId, runN) {
   const credit = (raw) => {
     const abs = path.resolve(projectDir, raw);
     let rel = toRel(abs);
-    if (!rel) { try { rel = toRel(fs.realpathSync(abs)); } catch { /* file gone */ } }
+    if (!rel) { try { rel = toRel((fs.realpathSync.native || fs.realpathSync)(abs)); } catch { /* file gone */ } }
     if (rel) touched.add(rel);
   };
 
