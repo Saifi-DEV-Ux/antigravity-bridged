@@ -1,49 +1,53 @@
-# Antigravity Bridged
+# Arcwright
 
-**Claude thinks. Antigravity codes. You watch it happen.**
+**Claude thinks. Your agents build. You watch it happen.**
 
-Antigravity Bridged is an [MCP](https://modelcontextprotocol.io) server that turns [Claude Code](https://claude.com/claude-code) into the architect of your project and [Google Antigravity](https://antigravity.google) into its engineering team. Claude plans the work, writes precise specs and hands each one to an Antigravity agent with a role and a model. It then reviews the code that comes back and sends fixes until the work is right. A live console shows the whole exchange as it happens, and lets you steer the agents.
+Arcwright turns [Claude Code](https://claude.com/claude-code) into the architect of your project and a team of AI agents into its builders. Claude plans the work, writes a precise spec for each task, and assigns it to an agent with a role and a model it picks for the job: a [Google Antigravity](https://antigravity.google) agent for hard work, or a model running on your own machine (Ollama, LM Studio, vLLM...) for small, precise tasks. It then reviews every change and sends fixes until the work is right. A live console and an interactive map show the whole team at work, and let you steer it.
 
-![Live map: Claude assigns three tasks to three Antigravity agents working in parallel, each with its own role and model, and the files they touch](docs/images/live-map.png)
+![Live map: Claude assigns tasks to agents working in parallel, each with its role and model, and the files each one touches](docs/images/live-map.png)
 
-<sub>Example: three agents working in parallel on a sample to-do app. Each card shows the agent's role, its model, its current step and its clock; the files on the right are wired to every agent that touched them.</sub>
+<sub>Example: agents working in parallel on a sample project, one on a local model. Each card shows the agent's role, its model, its current step and its clock; files are wired to every agent that touched them.</sub>
 
 ## How it works
 
 ```
                         ┌───────────────────────────────┐
                         │          Claude Code          │
-                        │         (the architect)       │
-                        │   plan → spec → review → fix  │
+                        │        (the architect)        │
+                        │  plan → spec → review → fix   │
                         └──────┬─────────┬─────────┬────┘
-           antigravity_dispatch│         │         │  summary, changed files, report
-               (role + model)  ▼         ▼         ▼
+        arcwright_dispatch     │         │         │   summary, changed files, report
+        (role, model, reason)  ▼         ▼         ▼
                 ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
-                │ Front-end    │ │ Technical    │ │ Test         │   Antigravity agents,
-                │ engineer     │ │ writer       │ │ engineer     │   one per task,
-                │ gemini-4-…   │ │ gemini-3.8-… │ │ claude-…     │   in parallel
+                │ Front-end    │ │ Test         │ │ Technical    │   one agent per task,
+                │ engineer     │ │ engineer     │ │ writer       │   in parallel
+                │ Antigravity  │ │ local model  │ │ Antigravity  │
+                │ gemini-4-…   │ │ ollama:qwen… │ │ gemini-3.8-… │
                 └──────┬───────┘ └──────┬───────┘ └──────┬───────┘
                        └────────────────┼────────────────┘
                                         ▼
                    your-project/.bridge/   tasks · reports · runs · live timeline
                                         │
                                         ▼
-                   Live Console  http://localhost:4590   (and inside Antigravity IDE)
+                   Live Console and map   (in your browser, and inside Antigravity IDE)
 ```
 
-- **A team, not a single bot.** Each task runs as its own Antigravity agent, named by its role ("Front-end engineer", "Technical writer") and always on a model Claude picks for the job. Several can run at once, and each is credited only with the files it touched.
-- **A real review loop.** Claude reads every change and runs the checks itself. Fixes continue the same Antigravity conversation, so the agent keeps its context.
-- **You see everything, live.** Specs, every step each agent takes, results and reviews stream into the console, the live map and your editor.
-- **You stay in control.** Pick the agents' model, mode, command permission and time limit, or stop a run. Your settings override Claude's.
-- **No copy-paste.** Claude drives Antigravity through its CLI (`agy`), headlessly. Long tasks run in detached workers, so a 20-minute job never hits a tool timeout.
+- **A team, not a single bot.** Each task runs as its own agent, named by its role ("Front-end engineer", "Test engineer") and on a model Claude picks for the job, with a one-line reason you can see. Several run at once, and each is credited only with the files it touched.
+- **Any model, cloud or local.** Antigravity's models for the hard work; any model on your machine for small tasks, at no cost and without your code leaving the computer. Local servers are found on their own.
+- **You decide which models are used.** Claude chooses by default; you can limit it to the models you allow (only local ones, for example) or set one model for every agent.
+- **A real review loop.** Claude reads every change and runs the checks itself. Fixes continue the same agent conversation, so the agent keeps its context.
+- **You see everything, live.** Specs, every step, results and reviews stream into the console, an interactive map you can zoom, pan and rearrange, and your editor.
+- **Safe by design.** Local agents are confined to the project by a hardened sandbox, your settings live outside the project, the console needs a key, and agent output is framed as data for Claude. See [SECURITY.md](SECURITY.md).
 - **Everything on disk, zero dependencies.** Specs, reports, logs and the live timeline live in `.bridge/`. Node 18+ only, on Windows, macOS and Linux.
 
 ## Requirements
 
 - [Node.js](https://nodejs.org) 18 or newer
 - [Claude Code](https://claude.com/claude-code) (CLI, desktop app or IDE extension)
-- [Antigravity](https://antigravity.google), signed in, with its CLI `agy` installed (it ships with Antigravity at `~/.gemini/bin/agy`)
-- Optional, for local agents: any local model server, such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), llama.cpp, vLLM or Jan, with any chat model
+- For Antigravity agents: [Antigravity](https://antigravity.google), signed in, with its CLI `agy` (it ships with Antigravity at `~/.gemini/bin/agy`)
+- For local agents: any local model server, such as [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), llama.cpp, vLLM or Jan, with any chat model
+
+You need at least one of the two.
 
 ## Install
 
@@ -52,29 +56,39 @@ Antigravity Bridged is an [MCP](https://modelcontextprotocol.io) server that tur
 In Claude Code, run:
 
 ```
-/plugin install antigravity-bridged --marketplace Saifi-DEV-Ux/antigravity-bridged
+/plugin install arcwright --marketplace Saifi-DEV-Ux/arcwright
 ```
 
 On a Claude Code version older than 2.1.275, add the marketplace first, then install:
 
 ```
-/plugin marketplace add Saifi-DEV-Ux/antigravity-bridged
-/plugin install antigravity-bridged@antigravity-bridged
+/plugin marketplace add Saifi-DEV-Ux/arcwright
+/plugin install arcwright@arcwright
 ```
 
-From a terminal, use `claude plugin marketplace add Saifi-DEV-Ux/antigravity-bridged` and `claude plugin install antigravity-bridged@antigravity-bridged`.
+From a terminal, use `claude plugin marketplace add Saifi-DEV-Ux/arcwright` and `claude plugin install arcwright@arcwright`.
 
-The plugin brings the MCP server and the `antigravity-bridged` skill, which teaches Claude the architect workflow. Install it for your user (the default), not for a single project, so the bridge works in every project you open. Then run `/reload-plugins` or restart Claude Code. Update it later from `/plugin`, or with `claude plugin update antigravity-bridged`.
+The plugin brings the MCP server and the `arcwright` skill, which teaches Claude the architect workflow. Install it for your user (the default), not for a single project, so Arcwright works in every project you open. Then run `/reload-plugins` or restart Claude Code. Update it later from `/plugin`, or with `claude plugin update arcwright`.
 
-If you installed the bridge with `install.ps1` or `install.sh` before, remove that copy first (`install.ps1 -Uninstall` or `./install.sh --uninstall`), or Claude will see every tool twice.
+If you installed it with `install.ps1` or `install.sh` before, remove that copy first (`install.ps1 -Uninstall` or `./install.sh --uninstall`), or Claude will see every tool twice.
+
+### Upgrading from Antigravity Bridged
+
+Arcwright was called Antigravity Bridged until version 2.0. To move over:
+
+1. Remove the old plugin: `/plugin uninstall antigravity-bridged` (or `claude plugin uninstall antigravity-bridged@antigravity-bridged`), and the old marketplace: `/plugin marketplace remove antigravity-bridged`.
+2. Install Arcwright with the command above.
+3. In Antigravity IDE, uninstall the "Antigravity Bridged" extension and install Arcwright's (below).
+
+Your projects' `.bridge/` history stays as it is, and your settings, console key and project list are copied from `~/.antigravity-bridged` to `~/.arcwright` the first time Arcwright runs. Claude's tools are now named `arcwright_*`; the old `antigravity_*` names still work.
 
 ### With the installer script
 
-For Claude Code setups without plugins, or to run the bridge from a clone you edit:
+For Claude Code setups without plugins, or to run Arcwright from a clone you edit:
 
 ```powershell
-git clone https://github.com/Saifi-DEV-Ux/antigravity-bridged.git
-cd antigravity-bridged
+git clone https://github.com/Saifi-DEV-Ux/arcwright.git
+cd arcwright
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
@@ -84,7 +98,7 @@ The installer registers the MCP server in Claude Code for your user (`~/.claude.
 
 ### Antigravity IDE extension (optional)
 
-The extension brings the live view into Antigravity IDE or VS Code. It isn't part of the Claude Code plugin. Install it from a clone:
+The Arcwright extension brings the live view into Antigravity IDE or VS Code. It isn't part of the Claude Code plugin. Install it from a clone:
 
 ```powershell
 node scripts/package-extension.js --install
@@ -94,7 +108,9 @@ node scripts/package-extension.js --install
 
 Open any project in Claude Code and ask for what you want:
 
-> Plan a login page with email and password, then have Antigravity build it.
+> Plan a login page with email and password, then have the agents build it.
+
+> Have a test engineer on my local model write tests for utils.js.
 
 > Have a front-end engineer add dark mode and, at the same time, a technical writer write the README.
 
@@ -102,7 +118,7 @@ Claude will:
 
 1. read your code and split the work into reviewable tasks,
 2. write a spec for each one (goal, files, steps, constraints, acceptance checks),
-3. assign each task to an agent with a role and a model, in parallel when the tasks touch different files,
+3. assign each task to an agent with a role and a model (and say why that model), in parallel when the tasks touch different files,
 4. read the changed files and run the checks itself,
 5. approve the work, or send concrete fixes to the same agent.
 
@@ -110,7 +126,7 @@ Claude will:
 
 Besides Antigravity, Claude can give tasks to any model running on your own machine. They cost nothing per task and your code never leaves the computer. Claude picks among them by size and abilities: small models get small, precisely specified tasks (tests, docs, a change in one or two files), large ones can take more, and every agent's work is reviewed the same way.
 
-Start your usual local model server, and the bridge finds it and lists every chat model it serves, whatever the family or size:
+Start your usual local model server, and Arcwright finds it and lists every chat model it serves, whatever the family or size:
 
 | Server | Found at | Model ids |
 | --- | --- | --- |
@@ -128,11 +144,11 @@ A server on another address: set `AGB_<NAME>_URL`, for example `AGB_LMSTUDIO_URL
 
 Ask in plain words: *"Have a test engineer on my local model write tests for utils.js."* Or pick a local model in the console to make every agent use it.
 
-How it works: the bridge runs the agent loop itself. It gives the model a small set of tools (list, read, search, write, exact-snippet edit), runs the calls inside the project, and streams every step to the console and the live map like an Antigravity agent. Models with native tool calling use it; models without it get the tools described in their prompt and answer with JSON, so any chat model can work as an agent (less reliably). The model cannot read or write outside the project, `.git`, `node_modules` or `.env*` files, and gets no terminal unless you allow commands in the console. In plan mode it can only read. Follow-ups continue the same conversation.
+How it works: Arcwright runs the agent loop itself. It gives the model a small set of tools (list, read, search, write, exact-snippet edit), runs the calls inside the project, and streams every step to the console and the live map like an Antigravity agent. Models with native tool calling use it; models without it get the tools described in their prompt and answer with JSON, so any chat model can work as an agent (less reliably). The model cannot read or write outside the project, `.git`, `node_modules` or `.env*` files, and gets no terminal unless you allow commands in the console. In plan mode it can only read. Follow-ups continue the same conversation.
 
 ### Benchmark
 
-The [benchmark](bench/README.md) runs 12 small, real coding tasks through the bridge exactly as Claude sends them: add tests that catch broken code, fix a bug from a report, rename across files, add validation, write a README, add a CLI flag, convert to async/await, build a form, fix a failing test without touching it, extract a helper, add a config option, implement a function from a spec. Each has an automatic acceptance check.
+The [benchmark](bench/README.md) runs 12 small, real coding tasks through Arcwright exactly as Claude sends them: add tests that catch broken code, fix a bug from a report, rename across files, add validation, write a README, add a CLI flag, convert to async/await, build a form, fix a failing test without touching it, extract a helper, add a config option, implement a function from a spec. Each has an automatic acceptance check.
 
 | Model | Passed first try | Passed within 2 follow-ups | Median time per task | Hardware |
 | --- | --- | --- | --- | --- |
@@ -142,7 +158,7 @@ The first model measured is the one on the maintainer's laptop; results for othe
 
 ## Live Console
 
-It opens on its own with the first task, at `http://localhost:4590`. Ask Claude to call `antigravity_console` for a link, or run `node server/console.js`, which prints one. The link carries the console's key; without it the page shows nothing.
+It opens on its own with the first task, at `http://localhost:4590`. Ask Claude to call `arcwright_console` for a link, or run `node server/console.js`, which prints one. The link carries the console's key; without it the page shows nothing.
 
 ![Transcript: Claude's spec, every step of the agent with timings, its reply, the result and Claude's review](docs/images/transcript.png)
 
@@ -165,7 +181,7 @@ The extension in `extension/` puts the work in front of you while you code:
 - a status bar with the agent's current step (`⟳ Front-end engineer: Editing index.html`),
 - each file opening as an agent edits it, with the changed lines highlighted,
 - notifications when Claude assigns a task, an agent finishes, or Claude approves or asks for fixes,
-- a live log in the Output panel (`Antigravity Bridged`).
+- a live log in the Output panel (`Arcwright`).
 
 After installing it, reload the window and open the project folder Claude sends tasks for.
 
@@ -175,25 +191,26 @@ After installing it, reload the window and open the project folder Claude sends 
 
 | Tool | What it does |
 | --- | --- |
-| `antigravity_dispatch` | Assign a new task to an agent. Returns status, the agent's summary, changed files and its report. |
-| `antigravity_followup` | Send fixes on a task, in the same Antigravity conversation. |
-| `antigravity_wait` | Keep waiting for a task that's still running. |
-| `antigravity_get_task` | Status, run history, last result and full report of a task. |
-| `antigravity_list_tasks` | All tasks in the project. |
-| `antigravity_review` | Record a verdict: `approved` or `changes_requested`. |
-| `antigravity_cancel` | Stop a running task. |
-| `antigravity_models` | List the models available in Antigravity. |
-| `antigravity_console` | Start the Live Console if needed and return its URL. |
+| `arcwright_dispatch` | Assign a new task to an agent. Returns status, the agent's summary, changed files and its report. |
+| `arcwright_followup` | Send fixes on a task, in the same agent conversation. |
+| `arcwright_wait` | Keep waiting for a task that's still running. |
+| `arcwright_get_task` | Status, run history, last result and full report of a task. |
+| `arcwright_list_tasks` | All tasks in the project. |
+| `arcwright_review` | Record a verdict: `approved` or `changes_requested`. |
+| `arcwright_cancel` | Stop a running task. |
+| `arcwright_models` | List every model agents can use: Antigravity's and the local ones, with the models you allow in the project. |
+| `arcwright_console` | Start the Live Console if needed and return its URL. |
 
 Options for `dispatch` and `followup`:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `project_dir` | current folder | Absolute path of the project |
-| `agent` | none | Role name of the agent, e.g. `"Front-end engineer"`. Shown in the console and given to Antigravity as its role |
-| `model` | **required** for dispatch | Any id from `antigravity_models`. A follow-up reuses the task's model; a model you set in the console takes precedence |
+| `agent` | none | Role name of the agent, e.g. `"Front-end engineer"`. Shown in the console and given to the agent as its role |
+| `model` | **required** for dispatch | Any id from `arcwright_models` (local ones with their prefix, e.g. `ollama:qwen3.5:9b`). A follow-up reuses the task's model; a model you set in the console takes precedence |
+| `model_reason` | none | One sentence on why this model fits the task, shown to you on the agent |
 | `mode` | `accept-edits` | `accept-edits`, `auto` or `plan` |
-| `skip_permissions` | `false` | Let Antigravity run any terminal command without asking |
+| `skip_permissions` | `false` | Let the agent run terminal commands without asking (only when you allow it) |
 | `timeout_minutes` | `30` | Hard limit for the run (1 to 240) |
 | `wait_seconds` | `300` | How long the call blocks before returning `running` |
 
@@ -237,12 +254,12 @@ Commit it if you want a written history of how your project was built, or add `.
 
 The full model, with its limits, is in [SECURITY.md](SECURITY.md). In short:
 
-- **Local agents stay in the project.** The bridge checks every path itself on the canonical path (links, junctions, Windows short names and letter case resolved): no `.git`, `node_modules`, credential folders or secret files (`.env*`, keys, `.npmrc`...), no writes to files that instruct agents or run on their own (`CLAUDE.md`, `.claude/`, `.vscode/tasks.json`, git or shell hooks), writes never follow links, and in `.bridge/` an agent touches only its own task and report. No terminal unless you allow commands.
-- **Your settings are yours.** They live in `~/.antigravity-bridged/`, never in the project, so a cloned repository or an agent cannot turn commands on. Turning them on asks for confirmation.
+- **Local agents stay in the project.** Arcwright checks every path itself on the canonical path (links, junctions, Windows short names and letter case resolved): no `.git`, `node_modules`, credential folders or secret files (`.env*`, keys, `.npmrc`...), no writes to files that instruct agents or run on their own (`CLAUDE.md`, `.claude/`, `.vscode/tasks.json`, git or shell hooks), writes never follow links, and in `.bridge/` an agent touches only its own task and report. No terminal unless you allow commands.
+- **Your settings are yours.** They live in `~/.arcwright/`, never in the project, so a cloned repository or an agent cannot turn commands on. Turning them on asks for confirmation.
 - **The console needs its key.** It listens on `127.0.0.1`, refuses other sites and host names, and every API call needs a key made fresh at each start and passed in the links Claude and the IDE open.
 - **What agents write is framed as data for Claude**, files that run code are flagged in results, and Claude's and your events in the timeline are signed so agents cannot forge them.
 - By default Antigravity agents run in `accept-edits` mode; `skip_permissions` (or commands allowed in the console) lets them run any command, so use it only for projects you trust.
-- The bridge sends nothing over the network itself; Antigravity, local model servers and Claude talk to their own services as usual.
+- Arcwright sends nothing over the network itself; Antigravity, local model servers and Claude talk to their own services as usual.
 
 ## Development
 
@@ -264,26 +281,28 @@ npm run test:live
 | `server/harness.js` | The agent loop and sandboxed file tools for models that only chat |
 | `server/console.js`, `server/console.html` | The Live Console: a zero-dependency local server and a single-page UI |
 | `extension/` | The Antigravity IDE / VS Code extension (`scripts/package-extension.js` builds the `.vsix`) |
-| `skills/antigravity-bridged/SKILL.md` | The skill that teaches Claude the architect workflow |
+| `skills/arcwright/SKILL.md` | The skill that teaches Claude the architect workflow |
 | `.claude-plugin/` | The Claude Code plugin manifest, and the marketplace that lists it |
 
 ## بالدارجة
 
-**Claude يخمّم، Antigravity يكتب الكود، ونتا تشوف كلش قدامك.**
+**Claude يخمّم، الـ agents تاعك يبنيو، ونتا تشوف كلش قدامك.**
 
-Antigravity Bridged يخلّي Claude Code هو المهندس تاع البروجي، وAntigravity هو الفريق اللي يكتب الكود. Claude يخطّط، يكتب spec لكل tâche، ويعطيها لـ agent عندو اسم (كيما "Front-end engineer" ولا "Technical writer") وموديل يختارو حسب الخدمة. بزاف agents يقدرو يخدمو في نفس الوقت، كل واحد على ملفاتو. من بعد Claude يراجع الكود ويجرّبو، ويطلب التصليحات حتى تولّي الخدمة مليحة.
+Arcwright يخلّي Claude Code هو المهندس تاع البروجي، وفريق تاع agents هو اللي يكتب الكود. Claude يخطّط، يكتب spec لكل tâche، ويعطيها لـ agent عندو اسم (كيما "Front-end engineer" ولا "Test engineer") وموديل يختارو حسب الخدمة ويقول علاش. الـ agent يقدر يكون Antigravity في الـ cloud، ولا موديل يخدم في الـ PC تاعك (Ollama، LM Studio، vLLM…) بلا ما يخرج الكود تاعك. بزاف agents يخدمو في نفس الوقت، ومن بعد Claude يراجع الكود ويجرّبو، ويطلب التصليحات حتى تولّي الخدمة مليحة.
 
-**الـ Live Console** (`http://localhost:4590`): تشوف فيها الهدرة كاملة لايف، كل خطوة تاع كل agent، والـ Live map اللي يبان فيها Claude والـ agents والملفات والمساجات تمشي بيناتهم. تقدر تختار الموديل والصلاحيات، توقّف agent، وتعاود تشوف أي tâche كمّلت (replay).
+**الـ Live Console والـ map:** تشوف الهدرة كاملة لايف وكل خطوة تاع كل agent. الـ map تقدر تزومي فيها، تتحرك، وتحرّك الـ agents، وتكليكي على agent باش تشوف واش راه يدير وعلاش Claude اختار الموديل تاعو. في الـ settings تختار الموديلات اللي Claude يقدر يستعملهم، ولا موديل واحد لكامل الـ agents.
 
-**في Antigravity IDE:** l'extension تحطّلك الـ console جنب الكود، والملف يتحل وحدو كي الـ agent يبدّل فيه، والسطورة اللي تبدّلو يتلوّنو.
+**الأمان:** الـ agents المحليين ما يخرجوش من البروجي، الـ settings تاعك ما تتبدّلش من البروجي، والـ console تخدم بـ key. التفاصيل في [SECURITY.md](SECURITY.md).
 
-**التثبيت:** في Claude Code اكتب `/plugin install antigravity-bridged --marketplace Saifi-DEV-Ux/antigravity-bridged` وثبّتو للـ user باش يخدم في كامل البروجيات. إذا كنت ثبّتو من قبل بـ `install.ps1`، نحّيه بـ `install.ps1 -Uninstall` قبل. باش تزيد l'extension: `node scripts/package-extension.js --install`.
+**في Antigravity IDE:** l'extension Arcwright تحطّلك الـ console جنب الكود، والملف يتحل وحدو كي الـ agent يبدّل فيه، والسطورة اللي تبدّلو يتلوّنو.
 
-**الاستعمال:** قول لـ Claude مثلاً: "خلّي front-end engineer يزيد dark mode، وفي نفس الوقت technical writer يكتب الـ README". هو يتكفّل بالباقي.
+**التثبيت:** في Claude Code اكتب `/plugin install arcwright --marketplace Saifi-DEV-Ux/arcwright` وثبّتو للـ user باش يخدم في كامل البروجيات. إذا كان عندك Antigravity Bridged (الاسم القديم)، نحّيه قبل (شوف "Upgrading from Antigravity Bridged" الفوق). باش تزيد l'extension: `node scripts/package-extension.js --install`.
+
+**الاستعمال:** قول لـ Claude مثلاً: "خلّي front-end engineer يزيد dark mode، وفي نفس الوقت test engineer على الموديل المحلي يكتب الـ tests". هو يتكفّل بالباقي.
 
 ## Disclaimer
 
-Antigravity Bridged is an independent community project. It is not affiliated with, endorsed by, or sponsored by Google or Anthropic. Antigravity is a trademark of Google LLC; Claude is a trademark of Anthropic, PBC.
+Arcwright is an independent community project, formerly named Antigravity Bridged. It is not affiliated with, endorsed by, or sponsored by Google, Anthropic or the makers of the local model servers it works with. Antigravity is a trademark of Google LLC; Claude is a trademark of Anthropic, PBC.
 
 ## License
 

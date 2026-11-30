@@ -14,7 +14,7 @@ const project = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-test-'));
 
 const registry = path.join(project, '..', `agb-registry-${process.pid}.json`);
 // Everything the bridge keeps in the user's folder (registry, settings, keys) goes next to
-// this temporary registry, never into the real ~/.antigravity-bridged.
+// this temporary registry, never into the real ~/.arcwright.
 process.env.AGB_REGISTRY = registry;
 process.env.AGB_TOKEN_FILE = `${registry}.token`;
 
@@ -292,7 +292,7 @@ async function localAgentTests() {
   const call = (name, args) => s.call(name, { project_dir: proj, ...args });
   try {
     await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
-    let r = await call('antigravity_models', {});
+    let r = await call('arcwright_models', {});
     assert.match(r.text, /ollama:fake-coder\t.*tool calling/, r.text);
     assert.match(r.text, /ollama:fake-text\t.*70B.*text-mode tools/, 'models without tool calling are offered in text mode');
     assert.doesNotMatch(r.text, /fake-embed|nomic-embed/, 'embedding models are not offered');
@@ -300,7 +300,7 @@ async function localAgentTests() {
     assert.match(r.text, /LM Studio[\s\S]*lmstudio:fake-coder/, r.text);
     step('local agents: every chat model found (tool calling or text mode), embeddings left out; LM Studio and custom servers listed');
 
-    r = await call('antigravity_dispatch', { title: 'Hello file', agent: 'Test engineer', model: 'ollama:fake-coder', spec: 'Create hello.txt.', wait_seconds: 60 });
+    r = await call('arcwright_dispatch', { title: 'Hello file', agent: 'Test engineer', model: 'ollama:fake-coder', spec: 'Create hello.txt.', wait_seconds: 60 });
     assert.match(r.text, /Status: awaiting_review/, r.text);
     assert.match(r.text, /model ollama:fake-coder/);
     assert.match(r.text, /\+ hello\.txt/);
@@ -320,28 +320,28 @@ async function localAgentTests() {
     assert(tl.some((e) => e.kind === 'run_end' && e.status === 'done'));
     step('local agents: Ollama task runs through the harness, files credited, refusals shown live, report written');
 
-    await call('antigravity_review', { task_id: id, verdict: 'changes_requested', note: 'Add an exclamation mark.' });
-    r = await call('antigravity_followup', { task_id: id, message: 'Add an exclamation mark.', wait_seconds: 60 });
+    await call('arcwright_review', { task_id: id, verdict: 'changes_requested', note: 'Add an exclamation mark.' });
+    r = await call('arcwright_followup', { task_id: id, message: 'Add an exclamation mark.', wait_seconds: 60 });
     assert.match(r.text, /Status: awaiting_review/, r.text);
     assert.equal(fs.readFileSync(path.join(proj, 'hello.txt'), 'utf8'), 'hello world!\n');
     const saved = JSON.parse(fs.readFileSync(path.join(proj, '.bridge', 'runs', `${id}.messages.json`), 'utf8'));
     assert(saved.some((m) => m.role === 'tool' && /Created hello\.txt/.test(m.content)), 'the follow-up continued the same conversation');
     step('local agents: follow-up continues the same conversation');
 
-    r = await call('antigravity_dispatch', { title: 'Plan only', model: 'ollama:fake-coder', mode: 'plan', spec: 'PLAN-ONLY: describe, do not write.', wait_seconds: 60 });
+    r = await call('arcwright_dispatch', { title: 'Plan only', model: 'ollama:fake-coder', mode: 'plan', spec: 'PLAN-ONLY: describe, do not write.', wait_seconds: 60 });
     assert.match(r.text, /Status: awaiting_review/, r.text);
     assert(!fs.existsSync(path.join(proj, 'plan-should-not-exist.txt')), 'plan mode wrote a file');
     step('local agents: plan mode cannot write');
 
     fs.rmSync(path.join(proj, 'hello.txt'));
-    r = await call('antigravity_dispatch', { title: 'Via OpenAI API', model: 'openai:fake-coder', spec: 'Create hello.txt.', wait_seconds: 60 });
+    r = await call('arcwright_dispatch', { title: 'Via OpenAI API', model: 'openai:fake-coder', spec: 'Create hello.txt.', wait_seconds: 60 });
     assert.match(r.text, /Status: awaiting_review/, r.text);
     assert.equal(fs.readFileSync(path.join(proj, 'hello.txt'), 'utf8'), 'hello world\n');
     assert(fake.seen.some((x) => x.url === '/v1/chat/completions' && x.model === 'fake-coder'));
     step('local agents: OpenAI-compatible provider runs the same task');
 
     // A model without native tool calling works in text mode: tools in the prompt, JSON back.
-    r = await call('antigravity_dispatch', { title: 'Text mode', model: 'ollama:fake-text', spec: 'Write text.txt.', wait_seconds: 60 });
+    r = await call('arcwright_dispatch', { title: 'Text mode', model: 'ollama:fake-text', spec: 'Write text.txt.', wait_seconds: 60 });
     assert.match(r.text, /Status: awaiting_review/, r.text);
     assert.equal(fs.readFileSync(path.join(proj, 'text.txt'), 'utf8'), 'text mode\n');
     assert.match(r.text, /Wrote text\.txt in text mode/);
@@ -350,7 +350,7 @@ async function localAgentTests() {
 
     // A server that refuses tool definitions: the harness switches to text mode on its own.
     fs.rmSync(path.join(proj, 'text.txt'));
-    r = await call('antigravity_dispatch', { title: 'Server refuses tools', model: 'lmstudio:fake-text', spec: 'Write text.txt.', wait_seconds: 60 });
+    r = await call('arcwright_dispatch', { title: 'Server refuses tools', model: 'lmstudio:fake-text', spec: 'Write text.txt.', wait_seconds: 60 });
     assert.match(r.text, /Status: awaiting_review/, r.text);
     assert.equal(fs.readFileSync(path.join(proj, 'text.txt'), 'utf8'), 'text mode\n');
     step('local agents: a server that refuses tools is driven in text mode automatically');
@@ -361,7 +361,7 @@ async function localAgentTests() {
   const s2 = startServer({ OLLAMA_HOST: base });
   try {
     await s2.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
-    const r = await s2.call('antigravity_dispatch', { project_dir: proj, title: 'No server', model: 'ollama:fake-coder', spec: 'x', wait_seconds: 60 });
+    const r = await s2.call('arcwright_dispatch', { project_dir: proj, title: 'No server', model: 'ollama:fake-coder', spec: 'x', wait_seconds: 60 });
     assert.match(r.text, /Status: failed/, r.text);
     assert.match(r.text, /Ollama is not reachable/, r.text);
     step('local agents: Ollama not running is reported clearly');
@@ -402,26 +402,26 @@ function benchTests() {
   const s = startServer();
   try {
     const init = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
-    assert.equal(init.result.serverInfo.name, 'antigravity-bridged');
+    assert.equal(init.result.serverInfo.name, 'arcwright');
     step('initialize');
 
     const list = await s.rpc('tools/list', {});
     const names = list.result.tools.map((t) => t.name);
-    for (const n of ['antigravity_dispatch', 'antigravity_followup', 'antigravity_wait', 'antigravity_get_task',
-      'antigravity_list_tasks', 'antigravity_review', 'antigravity_cancel', 'antigravity_models']) assert(names.includes(n), n);
+    for (const n of ['arcwright_dispatch', 'arcwright_followup', 'arcwright_wait', 'arcwright_get_task',
+      'arcwright_list_tasks', 'arcwright_review', 'arcwright_cancel', 'arcwright_models']) assert(names.includes(n), n);
     step(`tools/list (${names.length} tools)`);
 
     const spec = live
       ? 'Create a file named app.txt containing the single word hello. Do not create or change anything else except the report.'
       : 'Create app.txt with hello.';
     // No model, no task: the bridge refuses and creates nothing.
-    let r = await s.call('antigravity_dispatch', { title: 'No model', spec });
+    let r = await s.call('arcwright_dispatch', { title: 'No model', spec });
     assert(r.isError && /model is required/i.test(r.text), r.text);
     assert(!fs.existsSync(path.join(project, '.bridge', 'tasks', '001-no-model.json')));
     step('dispatch without a model is refused');
 
     const model = live ? (process.env.AGY_TEST_MODEL || 'gemini-3.8-flash-low') : 'fake-model';
-    r = await s.call('antigravity_dispatch', { title: 'Create app file', agent: 'Test engineer', model, spec, wait_seconds: live ? 600 : 60, timeout_minutes: 10 });
+    r = await s.call('arcwright_dispatch', { title: 'Create app file', agent: 'Test engineer', model, spec, wait_seconds: live ? 600 : 60, timeout_minutes: 10 });
     assert(!r.isError, r.text);
     assert.match(r.text, /Status: awaiting_review/, r.text);
     assert.match(r.text, /\+ app\.txt/, r.text);
@@ -434,16 +434,16 @@ function benchTests() {
     assert.match(m1.runs[0].prompt, /You are the Test engineer/);
     step('dispatch: task ran with its agent role and model, changes detected, report returned');
 
-    r = await s.call('antigravity_review', { task_id: '1', verdict: 'changes_requested', note: 'add a line' });
+    r = await s.call('arcwright_review', { task_id: '1', verdict: 'changes_requested', note: 'add a line' });
     assert.match(r.text, /changes_requested/);
-    r = await s.call('antigravity_followup', { task_id: '1', message: 'Append a second line with the word fixed to app.txt.', wait_seconds: live ? 600 : 60 });
+    r = await s.call('arcwright_followup', { task_id: '1', message: 'Append a second line with the word fixed to app.txt.', wait_seconds: live ? 600 : 60 });
     assert(!r.isError, r.text);
     assert.match(r.text, /Status: awaiting_review/, r.text);
     assert.match(r.text, /~ app\.txt/, r.text);
     step('review + followup continue the same conversation');
 
-    r = await s.call('antigravity_review', { task_id: '001-create-app-file', verdict: 'approved' });
-    r = await s.call('antigravity_list_tasks', {});
+    r = await s.call('arcwright_review', { task_id: '001-create-app-file', verdict: 'approved' });
+    r = await s.call('arcwright_list_tasks', {});
     assert.match(r.text, /001-create-app-file\s+\[approved\]\s+runs:2/, r.text);
     step('list_tasks shows approved task with 2 runs');
 
@@ -452,9 +452,11 @@ function benchTests() {
       assert.equal(meta.runs[1].conversation_id, 'fake-conv-1');
       step('followup passed --conversation');
 
-      r = await s.call('antigravity_models', {});
+      r = await s.call('arcwright_models', {});
       assert.match(r.text, /fake-model/);
-      step('models');
+      r = await s.call('antigravity_models', {}); // tool names from before the rename still work
+      assert(!r.isError && /fake-model/.test(r.text), r.text);
+      step('models (old antigravity_* tool names still accepted)');
 
       // Live timeline: Claude's messages and Antigravity's streamed steps.
       const tl = fs.readFileSync(path.join(project, '.bridge', 'timeline.ndjson'), 'utf8')
@@ -468,7 +470,7 @@ function benchTests() {
       // The user's console settings override Claude's arguments.
       const bridge = require('../server/bridge');
       bridge.writeConfig(project, { model: 'user-model', mode: 'plan', allow_commands: false });
-      r = await s.call('antigravity_dispatch', { title: 'User settings', spec: 'x', model: 'claude-model', skip_permissions: true, wait_seconds: 60 });
+      r = await s.call('arcwright_dispatch', { title: 'User settings', spec: 'x', model: 'claude-model', skip_permissions: true, wait_seconds: 60 });
       assert.equal(fs.readFileSync(path.join(project, 'model-used.txt'), 'utf8'), 'user-model');
       const m2 = JSON.parse(fs.readFileSync(path.join(project, '.bridge', 'tasks', '002-user-settings.json'), 'utf8'));
       assert.equal(m2.runs[0].mode, 'plan');
@@ -480,12 +482,12 @@ function benchTests() {
       // The user can limit the models Claude may choose; Claude says why it chose one.
       bridge.writeConfig(project, { allowed_models: ['fake-model', 'other-model'] });
       const before = fs.readdirSync(path.join(project, '.bridge', 'tasks')).length;
-      r = await s.call('antigravity_dispatch', { title: 'Not allowed', spec: 'x', model: 'big-model', wait_seconds: 0 });
+      r = await s.call('arcwright_dispatch', { title: 'Not allowed', spec: 'x', model: 'big-model', wait_seconds: 0 });
       assert(r.isError && /allows only these models in this project: fake-model, other-model/.test(r.text), r.text);
       assert.equal(fs.readdirSync(path.join(project, '.bridge', 'tasks')).length, before, 'a refused dispatch left no task behind');
-      r = await s.call('antigravity_models', {});
+      r = await s.call('arcwright_models', {});
       assert.match(r.text, /allows only these models in this project; choose among them: fake-model, other-model/);
-      r = await s.call('antigravity_dispatch', { title: 'Allowed', spec: 'x', model: 'fake-model', model_reason: 'Small task: a fast model is enough', wait_seconds: 60 });
+      r = await s.call('arcwright_dispatch', { title: 'Allowed', spec: 'x', model: 'fake-model', model_reason: 'Small task: a fast model is enough', wait_seconds: 60 });
       assert.match(r.text, /model fake-model, mode accept-edits \(why: Small task: a fast model is enough\)/, r.text);
       const starts = fs.readFileSync(path.join(project, '.bridge', 'timeline.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === 'run_start');
       assert.equal(starts[starts.length - 1].model_reason, 'Small task: a fast model is enough');
@@ -497,33 +499,33 @@ function benchTests() {
       step('project registered for the console');
     }
 
-    r = await s.call('antigravity_get_task', { task_id: '999' });
+    r = await s.call('arcwright_get_task', { task_id: '999' });
     assert(r.isError && /Unknown task_id/.test(r.text));
     step('unknown task gives a clean error');
   } finally { s.proc.kill(); }
 
   if (!live) {
-    // Background behaviour: wait_seconds 0 returns "running", antigravity_wait collects it.
+    // Background behaviour: wait_seconds 0 returns "running", arcwright_wait collects it.
     const s2 = startServer({ FAKE_AGY_DELAY_MS: '2500', FAKE_AGY_STRAY: '1' });
     try {
       await s2.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
-      let r = await s2.call('antigravity_dispatch', { title: 'Slow task', model: 'fake-model', spec: 'x', wait_seconds: 0 });
+      let r = await s2.call('arcwright_dispatch', { title: 'Slow task', model: 'fake-model', spec: 'x', wait_seconds: 0 });
       assert.match(r.text, /Status: running/, r.text);
       const slowId = r.text.match(/^Task (\S+):/)[1];
-      r = await s2.call('antigravity_followup', { task_id: slowId, message: 'y' });
+      r = await s2.call('arcwright_followup', { task_id: slowId, message: 'y' });
       assert(r.isError && /still running/.test(r.text), r.text);
-      r = await s2.call('antigravity_wait', { task_id: slowId, wait_seconds: 30 });
+      r = await s2.call('arcwright_wait', { task_id: slowId, wait_seconds: 30 });
       assert.match(r.text, /Status: awaiting_review/, r.text);
       assert(!/stray\.txt/.test(r.text), 'a file written by another agent must not be credited to this one');
       assert(fs.existsSync(path.join(project, 'stray.txt')));
       step('parallel agents: each run is credited only with the files it touched');
-      step('long task: returns running, then antigravity_wait collects it');
+      step('long task: returns running, then arcwright_wait collects it');
     } finally { s2.proc.kill(); }
 
     const s3 = startServer({ FAKE_AGY_FAIL: '1' });
     try {
       await s3.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
-      const r = await s3.call('antigravity_dispatch', { title: 'Broken', model: 'fake-model', spec: 'x', wait_seconds: 30 });
+      const r = await s3.call('arcwright_dispatch', { title: 'Broken', model: 'fake-model', spec: 'x', wait_seconds: 30 });
       assert.match(r.text, /Status: failed/, r.text);
       assert.match(r.text, /exited with code 3/, r.text);
       step('failed run is reported with a pointer to the log');
@@ -537,7 +539,7 @@ function benchTests() {
     const s4 = startServer({ FAKE_AGY_REALPATH: '1' });
     try {
       await s4.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
-      const r = await s4.rpc('tools/call', { name: 'antigravity_dispatch', arguments: { project_dir: linkDir, title: 'Linked', model: 'fake-model', spec: 'x', wait_seconds: 30 } });
+      const r = await s4.rpc('tools/call', { name: 'arcwright_dispatch', arguments: { project_dir: linkDir, title: 'Linked', model: 'fake-model', spec: 'x', wait_seconds: 30 } });
       const text = r.result.content[0].text;
       assert.match(text, /\+ app\.txt/, text);
       step('project opened through a symlink: the agent is still credited with its files');
@@ -551,7 +553,7 @@ function benchTests() {
     const s5 = startServer({ FAKE_AGY_DELAY_MS: '60000' });
     try {
       await s5.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
-      let r = await s5.call('antigravity_dispatch', { title: 'Killed worker', model: 'fake-model', spec: 'x', wait_seconds: 0 });
+      let r = await s5.call('arcwright_dispatch', { title: 'Killed worker', model: 'fake-model', spec: 'x', wait_seconds: 0 });
       const id = r.text.match(/^Task (\S+):/)[1];
       const metaFile = path.join(project, '.bridge', 'tasks', `${id}.json`);
       let meta;
@@ -566,7 +568,7 @@ function benchTests() {
         else { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
       }
       await new Promise((res) => setTimeout(res, 500));
-      r = await s5.call('antigravity_get_task', { task_id: id });
+      r = await s5.call('arcwright_get_task', { task_id: id });
       assert.match(r.text, /Status: failed/, r.text);
       assert.match(r.text, /Error: Worker process exited without a result\. See \.bridge[\\/]runs[\\/]\S+\.run1\.log/, r.text);
       step('a worker that dies mid-run is reported with its reason and log');

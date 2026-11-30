@@ -1,13 +1,13 @@
-# Antigravity Bridged for Antigravity IDE
+# Arcwright for Antigravity IDE
 
-Watch Claude and Antigravity build your project, live, without leaving the editor.
+Watch Claude and its agents build your project, live, without leaving the editor. Works in Antigravity IDE and VS Code, with Antigravity agents and local-model agents alike.
 
-- **Live Console panel** beside your code: Claude's specs and reviews, and every step Antigravity takes. Opens on its own when work starts.
-- **Status bar**: `⟳ Antigravity: Editing index.html` while it works, then `Waiting for Claude's review`, then `Approved`.
-- **Follow edits**: each file opens as Antigravity edits it, with the changed lines highlighted and scrolled into view.
-- **Notifications** when Claude sends a task, Antigravity finishes, or Claude approves or asks for changes.
-- **Live log** in the Output panel (`Antigravity Bridged`).
+- **Live Console panel** beside your code: Claude's specs and reviews, the interactive map of agents, and every step each agent takes. Opens on its own when work starts.
+- **Status bar**: `⟳ Test engineer: Editing auth.test.js` while an agent works, then `Waiting for Claude's review`, then `Approved`.
+- **Follow edits**: each file opens as an agent edits it, with the changed lines highlighted and scrolled into view.
+- **Notifications** when Claude assigns a task, an agent finishes, or Claude approves or asks for changes.
+- **Live log** in the Output panel (`Arcwright`).
 
-Commands: `Antigravity Bridged: Open Live Console`, `Toggle Follow Edits`, `Show Live Log`.
+Commands: `Arcwright: Open Live Console`, `Toggle Follow Edits`, `Show Live Log`.
 
-Needs the [Antigravity Bridged](https://github.com/Saifi-DEV-Ux/antigravity-bridged) MCP server for Claude Code. Open the project folder that Claude sends tasks for.
+Needs the [Arcwright](https://github.com/Saifi-DEV-Ux/arcwright) plugin for Claude Code. Open the project folder that Claude sends tasks for.

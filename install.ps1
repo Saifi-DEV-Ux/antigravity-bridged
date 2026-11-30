@@ -1,4 +1,4 @@
-# Antigravity Bridged installer (Windows)
+# Arcwright installer (Windows)
 # Usage:  powershell -ExecutionPolicy Bypass -File .\install.ps1
 #         powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
 param([switch]$Uninstall)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Antigravity Bridged</title>
+<title>Arcwright</title>
 <style>
   /* ---------- tokens (contrast checked: text ≥ 4.5:1, controls ≥ 3:1, both themes) ---------- */
   :root {
@@ -430,7 +430,7 @@
 </head>
 <body>
 <header class="top" id="top">
-  <div class="brand"><span class="mark" aria-hidden="true"></span><span>Antigravity Bridged</span></div>
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span>Arcwright</span></div>
   <span class="sep" aria-hidden="true"></span>
   <select class="project" id="project" aria-label="Project"></select>
   <div class="now idle" id="now"><span class="what">Connecting</span></div>
@@ -545,7 +545,7 @@
     </dl>
 
     <h2 class="sec">Changed files</h2>
-    <div class="flist" id="files"><p class="muted">Files Antigravity writes or edits will be listed here.</p></div>
+    <div class="flist" id="files"><p class="muted">Files the agents write or edit will be listed here.</p></div>
 
     <div id="docs-sec" hidden>
       <h2 class="sec">Documents</h2>
@@ -800,7 +800,7 @@
     if (running) { $("stop").dataset.task = running.id; $("stop").textContent = all.length > 1 && !sel ? "Stop latest" : "Stop"; }
     if (all.length > 1 && !sel) return setNow(`${all.length} agents are working. Latest:`, { busy: true, strong: running.title });
     if (running && state.live) return setNow(state.live.text, { busy: true, since: state.live.since, strong: state.live.strong });
-    if (running) return setNow("Antigravity is working on", { busy: true, strong: running.title });
+    if (running) return setNow("An agent is working on", { busy: true, strong: running.title });
     const last = state.tasks[state.tasks.length - 1];
     if (!last) return setNow("Waiting for Claude to send a task", { idle: true });
     if (last.status === "awaiting_review") return setNow("Claude is reviewing", { strong: last.title });
@@ -808,7 +808,7 @@
   }
   $("stop").addEventListener("click", async () => {
     const task = $("stop").dataset.task; if (!task) return;
-    if (!confirm("Stop Antigravity's current run? Claude will see it as stopped.")) return;
+    if (!confirm("Stop this agent's current run? Claude will see it as stopped.")) return;
     try { await api(`/api/cancel?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task }) }); }
     catch (e) { alert(e.message); }
   });
@@ -961,7 +961,7 @@
     keepFocus(box, () => {
       box.textContent = "";
       const list = [...files].filter(([f]) => !internal(f));
-      if (!list.length) { box.append(el("p", "muted", t ? "No files changed yet." : "Files Antigravity writes or edits will be listed here.")); return; }
+      if (!list.length) { box.append(el("p", "muted", t ? "No files changed yet." : "Files the agents write or edit will be listed here.")); return; }
       for (const [f, op] of list) {
         const b = el("button"); b.type = "button"; b.title = f; b.dataset.key = f;
         b.append(opMark(op), el("span", "f", f));
@@ -1000,13 +1000,13 @@
   const MODE_HELP = {
     "": "Uses the mode Claude asks for (usually Edit).",
     "accept-edits": "Edits files; commands follow the setting below.",
-    auto: "Antigravity decides what needs approval.",
+    auto: "The agent decides what needs approval.",
     plan: "Analyses and plans only. Changes nothing.",
   };
   const CMD_HELP = {
     "": "Off, unless you told Claude to allow commands.",
-    true: "Antigravity can run installs, tests and builds without asking. Use only in projects you trust.",
-    false: "Antigravity can read and write files only.",
+    true: "Agents can run installs, tests and builds without asking. Use only in projects you trust.",
+    false: "Agents can read and write files only.",
   };
   async function loadModels() {
     try {
@@ -1179,8 +1179,8 @@
     const box = el("div", "empty");
     box.append(el("h2", null, noProject ? "No projects yet" : "No activity yet"),
       el("p", null, noProject
-        ? "Ask Claude to build something with Antigravity. The project shows up here as soon as Claude sends the first task."
-        : "When Claude sends a task, you'll see the spec here, then every step Antigravity takes, then Claude's review."));
+        ? "Ask Claude to build something with your agents. The project shows up here as soon as Claude sends the first task."
+        : "When Claude sends a task, you'll see the spec here, then every step the agent takes, then Claude's review."));
     $("feed").append(box);
   }
 
@@ -1343,12 +1343,12 @@
         return;
       }
       case "stderr":
-        if (/permission|denied/i.test(ev.text) && !r.b.querySelector(".notice.warn")) r.b.append(el("div", "notice warn", "Antigravity tried to run a terminal command, but commands are blocked. To allow them, change Terminal commands in the agent settings."));
+        if (/permission|denied/i.test(ev.text) && !r.b.querySelector(".notice.warn")) r.b.append(el("div", "notice warn", "The agent tried to run a terminal command, but commands are blocked. To allow them, change Terminal commands in the agent settings."));
         return;
       case "result":
         r.tokens = ev.usage?.total_tokens || 0;
         if (ev.denied && ev.denied.length && !r.b.querySelector(".notice.warn")) {
-          r.b.append(el("div", "notice warn", `Blocked: ${ev.denied.map((d) => d.display_name || d.action).join(", ")}. To let Antigravity run commands, change Terminal commands in the agent settings.`));
+          r.b.append(el("div", "notice warn", `Blocked: ${ev.denied.map((d) => d.display_name || d.action).join(", ")}. To let agents run commands, change Terminal commands in the agent settings.`));
         }
         return;
       case "run_end": {
@@ -1382,7 +1382,7 @@
   }
 
   // ---------- live map ----------
-  // Claude conducts on the left. Each Antigravity agent at work is a card in the middle,
+  // Claude conducts on the left. Each agent at work is a card in the middle,
   // named by the role Claude gave it, with its model, its current step and its clock.
   // Files sit on the right, wired to every agent that touched them (recent wires bright).
   // Messages travel Claude <-> agent; reads and edits travel agent <-> file.

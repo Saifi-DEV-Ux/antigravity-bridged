@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0 (2026-11-30)
+
+Antigravity Bridged is now **Arcwright**.
+
+The project is no longer a bridge to one tool: Claude plans, routes and reviews, and a team of agents builds, on Google Antigravity or on any model running on your own machine. The new name says that, and stops using another product's name as ours.
+
+- **New name everywhere**: the repository (`Saifi-DEV-Ux/arcwright`), the plugin and its marketplace (`arcwright`, installed with `/plugin install arcwright --marketplace Saifi-DEV-Ux/arcwright`), the MCP server (`plugin:arcwright:bridge`), the skill (`skills/arcwright/`) and the npm package.
+- **Tools renamed** to `arcwright_dispatch`, `arcwright_wait`, `arcwright_followup`, `arcwright_review`, `arcwright_get_task`, `arcwright_list_tasks`, `arcwright_cancel`, `arcwright_models` and `arcwright_console`. The old `antigravity_*` names are still accepted, so existing prompts and scripts keep working.
+- **Your data moves on its own**: settings, keys and the project registry now live in `~/.arcwright`. On first start, `~/.antigravity-bridged` is copied there and left in place.
+- **IDE extension 2.0.0**: now `saifi-dev-ux.arcwright`, with commands and settings under `arcwright.*` and the panel titled "Arcwright · Live". Uninstall `saifi-dev-ux.antigravity-bridged` and install the new one (`node scripts/package-extension.js --install`). Settings under `antigravityBridged.*` are not carried over.
+- `scripts/install.js` removes the old `antigravity-bridged` MCP entry and skill when it installs Arcwright.
+- Agent-neutral wording in the console, the skill and the tool descriptions: "agent" instead of "Antigravity" wherever the work may run on a local model.
+- README rewritten for what Arcwright is today, with new screenshots and an upgrade section.
+- Unchanged: the `.bridge/` folder in your projects, the `AGB_*` environment variables, the console port (4590) and the task format.
+
+**Upgrading:** in Claude Code, uninstall the `antigravity-bridged` plugin and remove its marketplace, then install `arcwright` (see "Upgrading from Antigravity Bridged" in the README).
+
 ## 1.5.0 (2026-11-30)
 
 Local agents, and a provider layer under every agent.

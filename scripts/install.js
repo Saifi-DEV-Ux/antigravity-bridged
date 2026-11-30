@@ -1,14 +1,14 @@
 'use strict';
-// Installs Antigravity Bridged for the current user:
+// Installs Arcwright for the current user:
 //  - registers the MCP server in Claude Code (~/.claude.json, user scope)
-//  - copies the skill to ~/.claude/skills/antigravity-bridged
+//  - copies the skill to ~/.claude/skills/arcwright
 // Usage: node scripts/install.js [--uninstall]
 
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const NAME = 'antigravity-bridged';
+const NAME = 'arcwright';
 const repo = path.resolve(__dirname, '..');
 const home = os.homedir();
 const claudeJson = path.join(home, '.claude.json');
@@ -42,13 +42,17 @@ function copyDir(src, dest) {
 }
 
 function main() {
-  console.log(uninstall ? 'Uninstalling Antigravity Bridged' : 'Installing Antigravity Bridged');
+  console.log(uninstall ? 'Uninstalling Arcwright' : 'Installing Arcwright');
 
   const major = Number(process.versions.node.split('.')[0]);
   if (major < 18) throw new Error(`Node 18+ is required (found ${process.versions.node}).`);
 
   const cfg = loadClaudeConfig();
   cfg.mcpServers ||= {};
+  // Before the rename the bridge was installed as "antigravity-bridged".
+  const legacySkill = path.join(home, '.claude', 'skills', 'antigravity-bridged');
+  if (cfg.mcpServers['antigravity-bridged']) { delete cfg.mcpServers['antigravity-bridged']; ok('Removed the old "antigravity-bridged" MCP entry'); }
+  if (fs.existsSync(legacySkill)) { fs.rmSync(legacySkill, { recursive: true, force: true }); ok('Removed the old "antigravity-bridged" skill'); }
 
   if (uninstall) {
     if (cfg.mcpServers[NAME]) { delete cfg.mcpServers[NAME]; saveClaudeConfig(cfg); ok('MCP server removed from Claude Code'); }

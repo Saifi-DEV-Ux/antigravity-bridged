@@ -1,22 +1,23 @@
 {
-  "name": "antigravity-bridged",
-  "displayName": "Antigravity Bridged",
-  "version": "1.5.0",
-  "description": "Claude plans, specs and reviews; a team of Google Antigravity agents writes the code. Includes the MCP server, the architect skill and a live console to watch the agents work.",
+  "name": "arcwright",
+  "displayName": "Arcwright",
+  "version": "2.0.0",
+  "description": "Claude plans, routes and reviews; a team of AI agents writes the code: Google Antigravity or any local model (Ollama, LM Studio, vLLM...). Live console with an interactive map, model control and a hardened sandbox.",
   "author": {
     "name": "Saifi-DEV-Ux",
     "url": "https://github.com/Saifi-DEV-Ux"
   },
-  "homepage": "https://github.com/Saifi-DEV-Ux/antigravity-bridged#readme",
-  "repository": "https://github.com/Saifi-DEV-Ux/antigravity-bridged",
+  "homepage": "https://github.com/Saifi-DEV-Ux/arcwright#readme",
+  "repository": "https://github.com/Saifi-DEV-Ux/arcwright",
   "license": "MIT",
   "keywords": [
+    "multi-agent",
+    "local-llm",
+    "ollama",
     "antigravity",
     "mcp",
-    "multi-agent",
-    "ai-agents",
-    "code-review",
-    "live-console"
+    "live-console",
+    "code-review"
   ],
   "icon": "./.claude-plugin/icon.png",
   "network": {
