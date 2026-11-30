@@ -1,13 +1,13 @@
 {
-  "name": "antigravity-bridged",
-  "displayName": "Antigravity Bridged",
-  "description": "Watch Claude and Antigravity build your project live, inside the editor: live console panel, status bar, files that open as they are edited, and changes highlighted.",
-  "version": "1.3.0",
+  "name": "arcwright",
+  "displayName": "Arcwright",
+  "description": "Watch Claude and your agents build the project live, inside the editor: live console and map, status bar, files that open as they are edited, and changes highlighted.",
+  "version": "2.0.0",
   "publisher": "saifi-dev-ux",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Saifi-DEV-Ux/antigravity-bridged.git"
+    "url": "https://github.com/Saifi-DEV-Ux/arcwright.git"
   },
   "engines": {
     "vscode": "^1.80.0"
@@ -30,50 +30,50 @@
   "contributes": {
     "commands": [
       {
-        "command": "antigravityBridged.openConsole",
+        "command": "arcwright.openConsole",
         "title": "Open Live Console",
-        "category": "Antigravity Bridged",
+        "category": "Arcwright",
         "icon": "$(broadcast)"
       },
       {
-        "command": "antigravityBridged.toggleFollow",
+        "command": "arcwright.toggleFollow",
         "title": "Toggle Follow Edits",
-        "category": "Antigravity Bridged"
+        "category": "Arcwright"
       },
       {
-        "command": "antigravityBridged.showLog",
+        "command": "arcwright.showLog",
         "title": "Show Live Log",
-        "category": "Antigravity Bridged"
+        "category": "Arcwright"
       }
     ],
     "configuration": {
-      "title": "Antigravity Bridged",
+      "title": "Arcwright",
       "properties": {
-        "antigravityBridged.followEdits": {
+        "arcwright.followEdits": {
           "type": "boolean",
           "default": true,
-          "description": "Open each file as Antigravity edits it and highlight the lines it changed."
+          "description": "Open each file as an agent edits it and highlight the lines it changed."
         },
-        "antigravityBridged.autoOpenConsole": {
+        "arcwright.autoOpenConsole": {
           "type": "boolean",
           "default": true,
-          "description": "Open the Live Console beside the editor when Claude sends a task or Antigravity starts working."
+          "description": "Open the Live Console beside the editor when Claude sends a task or an agent starts working."
         },
-        "antigravityBridged.notifications": {
+        "arcwright.notifications": {
           "type": "boolean",
           "default": true,
           "description": "Show a notification when a task starts, finishes, is approved or needs changes."
         },
-        "antigravityBridged.consolePort": {
+        "arcwright.consolePort": {
           "type": "number",
           "default": 4590,
           "description": "Port of the Live Console (AGB_CONSOLE_PORT on the bridge).",
           "scope": "machine"
         },
-        "antigravityBridged.serverPath": {
+        "arcwright.serverPath": {
           "type": "string",
           "default": "",
-          "description": "Path to the bridge's server/console.js. Leave empty to find it from Claude Code's MCP settings.",
+          "description": "Path to Arcwright's server/console.js. Leave empty to find it automatically (Claude Code plugin or MCP settings).",
           "scope": "machine"
         }
       }
@@ -84,8 +84,8 @@
       "supported": "limited",
       "description": "In an untrusted workspace the extension uses only your own settings for the console path and port.",
       "restrictedConfigurations": [
-        "antigravityBridged.serverPath",
-        "antigravityBridged.consolePort"
+        "arcwright.serverPath",
+        "arcwright.consolePort"
       ]
     }
   }

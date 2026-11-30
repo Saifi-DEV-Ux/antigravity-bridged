@@ -5,7 +5,7 @@
 //   name, label
 //   available()      true when it is set up here (may use the last check's answer)
 //   unavailable()    why it cannot run here, or null (may return a Promise)
-//   modelsText()     its models as plain text, for the antigravity_models tool (may return a Promise)
+//   modelsText()     its models as plain text, for the arcwright_models tool (may return a Promise)
 //   listModels()     Promise<[{ id, name }]>, for the console's model picker
 //   run(ctx)         Promise<{ ok, status, conversation_id, response, usage,
 //                    denied_actions, error, exit_code, streamed }>

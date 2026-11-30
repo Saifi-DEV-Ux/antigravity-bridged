@@ -78,7 +78,7 @@ function unavailable() {
 }
 function available() { return !unavailable(); }
 
-// `agy models` as plain text, for the antigravity_models tool.
+// `agy models` as plain text, for the arcwright_models tool.
 function modelsText() {
   const [cmd, args] = command(findAgy(), ['models']);
   const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, timeout: 60000 });

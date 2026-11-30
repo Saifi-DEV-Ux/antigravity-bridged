@@ -1,12 +1,15 @@
 {
-  "name": "antigravity-bridged",
-  "description": "Antigravity Bridged: Claude is the architect, Google Antigravity agents write the code.",
-  "owner": { "name": "Saifi-DEV-Ux", "url": "https://github.com/Saifi-DEV-Ux" },
+  "name": "arcwright",
+  "description": "Arcwright: Claude is the architect, a team of AI agents (Antigravity or local models) builds.",
+  "owner": {
+    "name": "Saifi-DEV-Ux",
+    "url": "https://github.com/Saifi-DEV-Ux"
+  },
   "plugins": [
     {
-      "name": "antigravity-bridged",
+      "name": "arcwright",
       "source": "./",
-      "description": "Claude plans, specs and reviews; a team of Google Antigravity agents writes the code. Includes the MCP server, the architect skill and a live console."
+      "description": "Claude plans, routes and reviews; a team of AI agents writes the code: Google Antigravity or any local model (Ollama, LM Studio, vLLM...). Live console with an interactive map, model control and a hardened sandbox."
     }
   ]
 }

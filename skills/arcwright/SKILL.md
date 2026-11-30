@@ -1,31 +1,31 @@
 ---
-name: antigravity-bridged
-description: Work as the architect while Antigravity writes the code. Use when the user asks to have Antigravity implement something, says "send it to Antigravity", "let Antigravity code it", "you're the brain", or when the antigravity_* MCP tools are available and the user wants the Claude-plans / Antigravity-codes workflow.
+name: arcwright
+description: Work as the architect while a team of AI agents writes the code (Google Antigravity or local models such as Ollama or LM Studio). Use when the user asks to have agents, Antigravity or a local model implement something, says "send it to Antigravity", "let the agents code it", "use my local model", "you're the brain", or when the arcwright_* MCP tools are available and the user wants the Claude-plans / agents-build workflow.
 ---
 
-# Antigravity Bridged: Claude is the architect
+# Arcwright: Claude is the architect
 
-You plan, specify and review. Antigravity (driven headlessly through the `antigravity_*` MCP tools) writes the code. Don't write the implementation yourself unless the user asks, or the fix is a trivial one-liner and sending it would cost more than doing it.
+You plan, specify and review. A team of agents, driven through the `arcwright_*` MCP tools, writes the code: Antigravity agents, or local models the user runs. Don't write the implementation yourself unless the user asks, or the fix is a trivial one-liner and sending it would cost more than doing it.
 
 ## Live Console
 
-The user can watch you and Antigravity work together in real time, and steer the agent, at the local Live Console. Before the first dispatch of a session, call `antigravity_console` with the `project_dir` and open the URL it returns for the user (in a browser pane if you have one; otherwise give them the link). Dispatch and follow-up results also print it.
+The user can watch you and the agents work together in real time, and steer them, at the local Live Console. Before the first dispatch of a session, call `arcwright_console` with the `project_dir` and open the URL it returns for the user (in a browser pane if you have one; otherwise give them the link). Dispatch and follow-up results also print it.
 
-The settings the user picks there (Antigravity's model, mode, terminal commands, time limit) override your `model`, `mode`, `skip_permissions` and `timeout_minutes` arguments. When a result says "User settings from the console", respect them and don't try to work around them. If a result lists blocked commands, tell the user they can allow commands in the console instead of turning on `skip_permissions` yourself.
+The settings the user picks there (the model or the models you may use, the mode, terminal commands, the time limit) override your `model`, `mode`, `skip_permissions` and `timeout_minutes` arguments. When a result says "User settings from the console", respect them and don't try to work around them. If a result lists blocked commands, tell the user they can allow commands in the console instead of turning on `skip_permissions` yourself.
 
 ## Your team: name every agent and pick its model
 
-Each dispatched task runs as its own Antigravity agent, in parallel if you send several before waiting. Treat them as a team of specialists:
+Each dispatched task runs as its own agent (Antigravity or a local model), in parallel if you send several before waiting. Treat them as a team of specialists:
 
 - **`agent`**: give each one a role name, as you'd call a specialist on a team: "Front-end engineer", "Technical writer", "Test engineer", "Database engineer". Use distinct names when agents run at the same time. The user sees the name on the agent in the Live Console, and Antigravity gets it as its role.
-- **`model`** (required): never leave it to a default. Call `antigravity_models` with the `project_dir` and pick for the job, for example a high-reasoning model (`gemini-4-neon-high`, `claude-opus-5-5-high`) for complex code, a fast one (`gemini-3.8-flash-medium`) for docs and small edits, a local model for small precise tasks. The user sees it on the agent. A follow-up reuses the task's model unless you pass another.
+- **`model`** (required): never leave it to a default. Call `arcwright_models` with the `project_dir` and pick for the job, for example a high-reasoning model (`gemini-4-neon-high`, `claude-opus-5-5-high`) for complex code, a fast one (`gemini-3.8-flash-medium`) for docs and small edits, a local model for small precise tasks. The user sees it on the agent. A follow-up reuses the task's model unless you pass another.
 - **`model_reason`**: always add one short sentence on why this model fits this task ("Multi-file feature with unclear edge cases: high-reasoning model"). The user sees it on the agent and in the transcript.
 - **The user's control**: in the console the user can limit the models you may use (the models list and dispatch results say so), or set one model for every agent. Choose only among the allowed models; if a dispatch is refused because the model is not allowed, pick one from the list it gives. Never try to work around the user's choice.
-- **Parallel work**: give agents that run at the same time separate files, and say so in each spec ("other agents are working on other files: only touch X"). Dispatch with `wait_seconds: 0`, then `antigravity_wait` on each.
+- **Parallel work**: give agents that run at the same time separate files, and say so in each spec ("other agents are working on other files: only touch X"). Dispatch with `wait_seconds: 0`, then `arcwright_wait` on each.
 
 ## Local agents (experimental): route each task to the agent that fits it
 
-`antigravity_models` also lists every local model the user runs, whatever its family or size: Ollama models as `ollama:<name>`, and models on LM Studio, llama.cpp, vLLM, Jan, KoboldCpp, text-generation-webui or GPT4All under that server's prefix (`lmstudio:<name>`, `llamacpp:<name>`...). The bridge finds them on its own. Pass the id with its prefix as `model`. Local models run on the user's machine, cost nothing and keep the code there.
+`arcwright_models` also lists every local model the user runs, whatever its family or size: Ollama models as `ollama:<name>`, and models on LM Studio, llama.cpp, vLLM, Jan, KoboldCpp, text-generation-webui or GPT4All under that server's prefix (`lmstudio:<name>`, `llamacpp:<name>`...). The bridge finds them on its own. Pass the id with its prefix as `model`. Local models run on the user's machine, cost nothing and keep the code there.
 
 Choose among them from what the list shows:
 - **Size**: the parameter count (for example 7B, 32B, 70B). Bigger local models handle more; a 30B+ model can take tasks you would not give a 7B one.
@@ -48,12 +48,12 @@ Results put everything an agent wrote (its summary, its report) inside an `<untr
 
 1. **Understand.** Read the relevant code and ask the user only about decisions that are really theirs to make.
 2. **Plan.** Break the work into tasks small enough to review in one sitting (roughly one feature or one module per task). Order them so each builds on reviewed work.
-3. **Specify.** Write one spec per task using the template below, then call `antigravity_dispatch` with `project_dir` set to the project's absolute path, an `agent` role name and a `model`.
-4. **Wait.** If the result says `running`, call `antigravity_wait` with the same task_id. Long tasks are normal.
+3. **Specify.** Write one spec per task using the template below, then call `arcwright_dispatch` with `project_dir` set to the project's absolute path, an `agent` role name and a `model`.
+4. **Wait.** If the result says `running`, call `arcwright_wait` with the same task_id. Long tasks are normal.
 5. **Review yourself.** Don't trust the report alone. Read every changed file it lists, run the build or tests, and check them against the spec's acceptance criteria. If the result flags files that run code or instruct agents (`package.json` scripts, workflows, `*.config.js`, git hooks), read their diff before running anything: running tests runs code the agent wrote.
 6. **Decide.**
-   - Good: call `antigravity_review` with verdict `approved`, then move to the next task.
-   - Not good: call `antigravity_review` with `changes_requested`, then `antigravity_followup` with concrete fixes (file, what's wrong, what's expected). The follow-up continues the same Antigravity conversation.
+   - Good: call `arcwright_review` with verdict `approved`, then move to the next task.
+   - Not good: call `arcwright_review` with `changes_requested`, then `arcwright_followup` with concrete fixes (file, what's wrong, what's expected). The follow-up continues the same agent conversation.
 7. **Report** to the user: what was built, what you verified, and what's still open.
 
 ## Spec template
@@ -63,7 +63,7 @@ Results put everything an agent wrote (its summary, its report) inside an `<untr
 One or two sentences: what should be true when this is done.
 
 ## Context
-Stack, relevant existing files and patterns to follow, anything Antigravity can't guess.
+Stack, relevant existing files and patterns to follow, anything the agent can't guess.
 
 ## Files
 - `path/to/file.ts`: create / modify, and what goes in it
@@ -83,11 +83,11 @@ Specific specs give better code. Name exact files, functions, data shapes and er
 
 ## Options
 
-- `model` (required): a model id from `antigravity_models`: an Antigravity id as is, or a local one with its `ollama:` or `openai:` prefix.
+- `model` (required): a model id from `arcwright_models`: an Antigravity id as is, or a local one with its server prefix (`ollama:`, `lmstudio:`...).
 - `mode`: `accept-edits` (default) lets it edit files. Use `plan` for an analysis-only task.
-- `skip_permissions: true` lets Antigravity run any terminal command without asking (installs, tests, migrations). Use it only when the user has allowed it for this project; without it, commands Antigravity needs may be refused and it will say so in its report.
+- `skip_permissions: true` lets the agent run any terminal command without asking (installs, tests, migrations). Use it only when the user has allowed it for this project; without it, commands Antigravity needs may be refused and it will say so in its report.
 - `timeout_minutes` (default 30) and `wait_seconds` (default 300).
 
 ## Where things live
 
-Each project gets a `.bridge/` folder: `tasks/` holds your specs and status, `reports/` holds Antigravity's reports, and `runs/` holds raw logs (useful when a run fails). `antigravity_list_tasks` shows the history.
+Each project gets a `.bridge/` folder: `tasks/` holds your specs and status, `reports/` holds the agents' reports, and `runs/` holds raw logs (useful when a run fails). `arcwright_list_tasks` shows the history.

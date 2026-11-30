@@ -1,5 +1,5 @@
 'use strict';
-// Core of the Antigravity Bridged: task store (.bridge/ in each project) and the
+// Core of the Arcwright: task store (.bridge/ in each project) and the
 // worker that runs each task turn through a provider (server/providers/).
 
 const fs = require('fs');
@@ -39,7 +39,7 @@ function ensureDirs(projectDir) {
   const readme = path.join(p.root, 'README.md');
   if (!fs.existsSync(readme)) {
     fs.writeFileSync(readme,
-      '# .bridge\n\nWritten by Antigravity Bridged.\n\n' +
+      '# .bridge\n\nWritten by Arcwright.\n\n' +
       '- `tasks/NNN-*.md`: specs written by the architect (Claude)\n' +
       '- `tasks/NNN-*.json`: task status and run history\n' +
       '- `reports/NNN-*.md`: reports written by the implementer (Antigravity)\n' +
@@ -428,7 +428,7 @@ function startRun(projectDir, taskId, opts, kind) {
   const lastModel = [...meta.runs].reverse().find((r) => r.model)?.model;
   const model = cfg.model || opts.model || process.env.AGY_DEFAULT_MODEL || (kind === 'followup' ? lastModel : undefined);
   if (!model) {
-    throw new Error('A model is required. Pass `model` with an id from antigravity_models (for example gemini-4-neon-high for code, gemini-3.8-flash-medium for docs), or let the user pick one in the Live Console.');
+    throw new Error('A model is required. Pass `model` with an id from arcwright_models (for example gemini-4-neon-high for code, gemini-3.8-flash-medium for docs), or let the user pick one in the Live Console.');
   }
   if (!cfg.model) checkAllowed(cfg, model);
   if (!/^[\w.:/@-]{1,120}$/.test(model) || model.startsWith('-')) throw new Error(`Invalid model id "${String(model).slice(0, 60)}".`);
@@ -487,7 +487,7 @@ function dispatch(opts) {
   // Check the model before writing anything, so a refused dispatch leaves no half-made task.
   const cfg0 = readConfig(projectDir);
   if (!cfg0.model && !opts.model && !process.env.AGY_DEFAULT_MODEL) {
-    throw new Error('A model is required. Pass `model` with an id from antigravity_models (for example gemini-4-neon-high for code, gemini-3.8-flash-medium for docs), or let the user pick one in the Live Console.');
+    throw new Error('A model is required. Pass `model` with an id from arcwright_models (for example gemini-4-neon-high for code, gemini-3.8-flash-medium for docs), or let the user pick one in the Live Console.');
   }
   if (!cfg0.model) checkAllowed(cfg0, opts.model || process.env.AGY_DEFAULT_MODEL);
   const want = cfg0.model || opts.model || process.env.AGY_DEFAULT_MODEL;
@@ -612,8 +612,18 @@ function setStatus(projectDir, taskId, status, note) {
 
 // ---------- project registry (lets the console list every bridged project) ----------
 
+// The user's own folder for the bridge: project list, settings, console key, signing
+// key. Before the rename it was ~/.antigravity-bridged: its content is copied over once.
+function stateDir() {
+  const dir = path.join(os.homedir(), '.arcwright');
+  const old = path.join(os.homedir(), '.antigravity-bridged');
+  if (!fs.existsSync(dir) && fs.existsSync(old)) {
+    try { fs.cpSync(old, dir, { recursive: true }); } catch { /* start fresh */ }
+  }
+  return dir;
+}
 function registryFile() {
-  return process.env.AGB_REGISTRY || path.join(os.homedir(), '.antigravity-bridged', 'projects.json');
+  return process.env.AGB_REGISTRY || path.join(stateDir(), 'projects.json');
 }
 
 // The Live Console's key: every API call must carry it, so no other program or user on
@@ -666,7 +676,7 @@ function registerProject(projectDir) {
   } catch { /* registry is a convenience */ }
 }
 
-// Plain-text model list for the antigravity_models tool, across providers.
+// Plain-text model list for the arcwright_models tool, across providers.
 function listModels() { return providers.modelsText(); }
 
 // Kept for callers that look for the Antigravity CLI (installer, older code).

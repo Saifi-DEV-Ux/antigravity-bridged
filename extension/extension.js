@@ -1,5 +1,5 @@
 'use strict';
-// Antigravity Bridged for Antigravity IDE / VS Code.
+// Arcwright for Antigravity IDE / VS Code.
 // Follows .bridge/timeline.ndjson in each open folder and shows the work live:
 // status bar, Live Console panel, files opened as they are edited, changed
 // lines highlighted, notifications, and a plain-text live log.
@@ -23,7 +23,7 @@ let panel;
 let panelProject;
 let highlight;
 const trackers = new Map();
-const cfg = () => vscode.workspace.getConfiguration('antigravityBridged');
+const cfg = () => vscode.workspace.getConfiguration('arcwright');
 
 // ---------- helpers ----------
 
@@ -74,7 +74,7 @@ function notify(kind, message, ...actions) {
 let timelineKeyCache;
 function timelineKey() {
   if (timelineKeyCache === undefined) {
-    const k = readTextSafe(path.join(os.homedir(), '.antigravity-bridged', 'timeline-key'));
+    const k = readTextSafe(path.join(os.homedir(), '.arcwright', 'timeline-key')) || readTextSafe(path.join(os.homedir(), '.antigravity-bridged', 'timeline-key'));
     timelineKeyCache = k && /^[a-f0-9]{64}$/.test(k.trim()) ? k.trim() : null;
   }
   return timelineKeyCache;
@@ -91,14 +91,14 @@ function trustedEvent(ev) {
 
 function setIdle(text) {
   status.text = `$(broadcast) ${text || 'Bridge'}`;
-  status.tooltip = 'Antigravity Bridged: idle. Click to open the Live Console.';
+  status.tooltip = 'Arcwright: idle. Click to open the Live Console.';
   status.backgroundColor = undefined;
   status.show();
 }
 
 function setBusy(text, tooltip) {
   status.text = `$(sync~spin) ${text}`;
-  status.tooltip = tooltip || 'Antigravity is working. Click to watch it in the Live Console.';
+  status.tooltip = tooltip || 'An agent is working. Click to watch it in the Live Console.';
   status.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
   status.show();
 }
@@ -111,7 +111,7 @@ function ping() {
   return new Promise((resolve) => {
     const req = http.get({ host: '127.0.0.1', port: port(), path: '/api/ping', headers: { host: `127.0.0.1:${port()}` }, timeout: 800 }, (res) => {
       let b = ''; res.on('data', (d) => { b += d; });
-      res.on('end', () => { try { resolve(JSON.parse(b).app === 'antigravity-bridged-console'); } catch { resolve(false); } });
+      res.on('end', () => { try { resolve(JSON.parse(b).app === 'arcwright-console'); } catch { resolve(false); } });
     });
     req.on('timeout', () => { req.destroy(); resolve(false); });
     req.on('error', () => resolve(false));
@@ -128,7 +128,7 @@ function findConsoleScript() {
   const set = cfg().get('serverPath');
   if (okScript(set)) return set;
   // Installed as a Claude Code plugin: the newest cached version.
-  const cache = path.join(os.homedir(), '.claude', 'plugins', 'cache', 'antigravity-bridged', 'antigravity-bridged');
+  const cache = path.join(os.homedir(), '.claude', 'plugins', 'cache', 'arcwright', 'arcwright');
   try {
     const vers = fs.readdirSync(cache).filter((v) => /^\d+\.\d+\.\d+$/.test(v))
       .sort((a, b) => a.split('.').map(Number).reduce((r, x, i) => r || x - b.split('.').map(Number)[i], 0)).reverse();
@@ -142,7 +142,7 @@ function findConsoleScript() {
       while (stack.length) {
         const o = stack.pop();
         if (!o || typeof o !== 'object') continue;
-        const srv = o.mcpServers && o.mcpServers['antigravity-bridged'];
+        const srv = o.mcpServers && o.mcpServers['arcwright'];
         const idx = srv && Array.isArray(srv.args) && srv.args.find((a) => /index\.js$/.test(a));
         if (idx) {
           const c = path.join(path.dirname(idx), 'console.js');
@@ -175,10 +175,10 @@ async function ensureConsole() {
 async function openConsole(projectDir, { reveal = true } = {}) {
   if (!(await ensureConsole())) {
     const pick = await vscode.window.showErrorMessage(
-      'Antigravity Bridged: the Live Console is not running and console.js was not found.',
+      'Arcwright: the Live Console is not running and console.js was not found.',
       'Set server path',
     );
-    if (pick) vscode.commands.executeCommand('workbench.action.openSettings', 'antigravityBridged.serverPath');
+    if (pick) vscode.commands.executeCommand('workbench.action.openSettings', 'arcwright.serverPath');
     return;
   }
   const local = vscode.Uri.parse(consoleUrl(projectDir));
@@ -188,7 +188,7 @@ async function openConsole(projectDir, { reveal = true } = {}) {
     if (reveal) panel.reveal(vscode.ViewColumn.Beside, true);
     return;
   }
-  panel = vscode.window.createWebviewPanel('antigravityBridged.console', 'Bridge · Live',
+  panel = vscode.window.createWebviewPanel('arcwright.console', 'Arcwright · Live',
     { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
     { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
   panelProject = projectDir;
@@ -203,10 +203,10 @@ function ideTheme() {
   const k = vscode.window.activeColorTheme && vscode.window.activeColorTheme.kind;
   return k === 1 || k === 4 ? 'light' : 'dark'; // 1 Light, 4 HighContrastLight
 }
-// The console's key, written by the bridge to ~/.antigravity-bridged/console-token.
+// The console's key, written by the bridge to ~/.arcwright/console-token.
 function consoleKey() {
   try {
-    const t = fs.readFileSync(path.join(os.homedir(), '.antigravity-bridged', 'console-token'), 'utf8').trim();
+    const t = fs.readFileSync(path.join(os.homedir(), '.arcwright', 'console-token'), 'utf8').trim();
     return /^[a-f0-9]{48}$/.test(t) ? t : '';
   } catch { return ''; }
 }
@@ -223,7 +223,7 @@ function panelHtml(url) {
   return `<!DOCTYPE html><html><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origin} http://localhost:${port()} http://127.0.0.1:${port()}; style-src 'unsafe-inline';">
 <style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:${ideTheme() === 'light' ? '#f5f6f8' : '#1a1c20'}}iframe{border:0;width:100%;height:100vh;display:block}</style>
-</head><body><iframe src="${esc(url)}" title="Antigravity Bridged Live Console"></iframe></body></html>`;
+</head><body><iframe src="${esc(url)}" title="Arcwright Live Console"></iframe></body></html>`;
 }
 
 // ---------- follow edits ----------
@@ -248,7 +248,7 @@ async function showEdit(tracker, file, before) {
   if (before !== null && head === a.length && head === b.length) return; // nothing changed
 
   const range = new vscode.Range(first, 0, last, Number.MAX_SAFE_INTEGER);
-  editor.setDecorations(highlight, [{ range, hoverMessage: `Changed by Antigravity (${tracker.label})` }]);
+  editor.setDecorations(highlight, [{ range, hoverMessage: `Changed by an agent (${tracker.label})` }]);
   editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
   clearTimeout(tracker.hlTimer);
   tracker.hlTimer = setTimeout(() => editor.setDecorations(highlight, []), HIGHLIGHT_MS);
@@ -282,7 +282,7 @@ class Tracker {
       try {
         const m = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
         this.titles.set(m.id, m.title);
-        if (m.status === 'running') setBusy(`Antigravity is working · ${m.title}`);
+        if (m.status === 'running') setBusy(`${m.agent || 'An agent'} is working · ${m.title}`);
       } catch { /* skip */ }
     }
     if (!files.length) return;
@@ -322,12 +322,13 @@ class Tracker {
     if (ev.actor === 'claude') {
       if (ev.kind === 'spec') {
         this.titles.set(task, ev.title || task);
+        if (ev.agent) this.agents.set(task, ev.agent);
         this.log('Claude', `sent task ${task}: ${ev.title}`);
         if (cfg().get('autoOpenConsole')) openConsole(this.root, { reveal: true });
-        notify('info', `Claude sent a new task to Antigravity: ${ev.title}`, 'Watch live').then((a) => a && openConsole(this.root));
+        notify('info', `Claude assigned ${ev.agent ? `the ${ev.agent}` : 'an agent'}: ${ev.title}`, 'Watch live').then((a) => a && openConsole(this.root));
       } else if (ev.kind === 'followup') {
         this.log('Claude', `asked for fixes on ${task}`);
-        notify('info', `Claude asked Antigravity for fixes on "${title}".`, 'Watch live').then((a) => a && openConsole(this.root));
+        notify('info', `Claude asked ${this.agents.has(task) ? `the ${this.agents.get(task)}` : 'the agent'} for fixes on "${title}".`, 'Watch live').then((a) => a && openConsole(this.root));
       } else if (ev.kind === 'review') {
         const ok = ev.verdict === 'approved';
         this.log('Claude', `${ok ? 'approved' : 'requested changes on'} ${task}${ev.text ? `: ${ev.text}` : ''}`);
@@ -342,7 +343,7 @@ class Tracker {
 
     // The agent's role name (given by Claude) when there is one.
     if (ev.agent) this.agents.set(task, ev.agent);
-    const who = this.agents.get(task) || 'Antigravity';
+    const who = this.agents.get(task) || 'Agent';
     switch (ev.kind) {
       case 'run_start':
         this.log(who, `started ${ev.run > 1 ? `fix ${ev.run - 1}` : 'working'} on ${title} (model ${ev.model || 'default'})`);
@@ -374,23 +375,23 @@ class Tracker {
         this.reply = (this.reply || '') + ev.text;
         break;
       case 'result':
-        if (this.reply) { this.log('Antigravity', `says: ${this.reply.trim().replace(/\s+/g, ' ').slice(0, 400)}`); this.reply = ''; }
+        if (this.reply) { this.log(who, `says: ${this.reply.trim().replace(/\s+/g, ' ').slice(0, 400)}`); this.reply = ''; }
         if (ev.denied && ev.denied.length) {
-          notify('warn', 'Antigravity was blocked from running a terminal command. You can allow commands in the Live Console.', 'Open console')
+          notify('warn', `${who} was blocked from running a terminal command. You can allow commands in the Live Console.`, 'Open console')
             .then((a) => a && openConsole(this.root));
         }
         break;
       case 'run_end': {
         const ch = ev.changes || {};
         const files = [...(ch.added || []), ...(ch.modified || []), ...(ch.deleted || [])].filter((f) => !f.startsWith('.bridge/'));
-        this.log('Antigravity', `${ev.status === 'done' ? 'finished' : ev.status} ${task} in ${ev.duration}s · ${files.length} file(s) changed`);
+        this.log(who, `${ev.status === 'done' ? 'finished' : ev.status} ${task} in ${ev.duration}s · ${files.length} file(s) changed`);
         if (ev.status === 'done') {
           setIdle(`Waiting for Claude's review · ${title}`);
-          notify('info', `Antigravity finished "${title}" (${files.length} file${files.length === 1 ? '' : 's'} changed). Claude is reviewing it.`, 'Open console')
+          notify('info', `${who} finished "${title}" (${files.length} file${files.length === 1 ? '' : 's'} changed). Claude is reviewing it.`, 'Open console')
             .then((a) => a && openConsole(this.root));
         } else {
           setIdle(`${ev.status} · ${title}`);
-          notify('warn', `Antigravity run ${ev.status} on "${title}".${ev.error ? ` ${ev.error}` : ''}`, 'Open console')
+          notify('warn', `${who}: run ${ev.status} on "${title}".${ev.error ? ` ${ev.error}` : ''}`, 'Open console')
             .then((a) => a && openConsole(this.root));
         }
         break;
@@ -418,9 +419,9 @@ function currentProject() {
 // ---------- activation ----------
 
 function activate(context) {
-  output = vscode.window.createOutputChannel('Antigravity Bridged');
+  output = vscode.window.createOutputChannel('Arcwright');
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  status.command = 'antigravityBridged.openConsole';
+  status.command = 'arcwright.openConsole';
   highlight = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
     backgroundColor: 'rgba(90, 168, 255, 0.16)',
@@ -432,19 +433,19 @@ function activate(context) {
 
   context.subscriptions.push(
     output, status, highlight,
-    vscode.commands.registerCommand('antigravityBridged.openConsole', () => openConsole(currentProject())),
-    vscode.commands.registerCommand('antigravityBridged.showLog', () => output.show(true)),
-    vscode.commands.registerCommand('antigravityBridged.toggleFollow', async () => {
+    vscode.commands.registerCommand('arcwright.openConsole', () => openConsole(currentProject())),
+    vscode.commands.registerCommand('arcwright.showLog', () => output.show(true)),
+    vscode.commands.registerCommand('arcwright.toggleFollow', async () => {
       const next = !cfg().get('followEdits');
       await cfg().update('followEdits', next, vscode.ConfigurationTarget.Global);
-      vscode.window.showInformationMessage(`Antigravity Bridged: follow edits ${next ? 'on' : 'off'}.`);
+      vscode.window.showInformationMessage(`Arcwright: follow edits ${next ? 'on' : 'off'}.`);
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(syncFolders),
     vscode.window.onDidChangeActiveColorTheme(() => { if (panel) openConsole(panelProject, { reveal: false }); }),
     { dispose: () => { for (const t of trackers.values()) t.dispose(); trackers.clear(); } },
   );
   syncFolders();
-  output.appendLine('Antigravity Bridged is watching this workspace. Claude and Antigravity activity appears here live.');
+  output.appendLine('Arcwright is watching this workspace. Activity from Claude and the agents appears here live.');
 }
 
 function deactivate() {}

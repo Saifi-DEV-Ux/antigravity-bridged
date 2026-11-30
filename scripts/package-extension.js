@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-// Builds dist/antigravity-bridged-<version>.vsix from extension/ with no dependencies
+// Builds dist/arcwright-<version>.vsix from extension/ with no dependencies
 // (a VSIX is a zip with a manifest). Install it in Antigravity IDE or VS Code:
-//   antigravity-ide --install-extension dist/antigravity-bridged-<version>.vsix
+//   antigravity-ide --install-extension dist/arcwright-<version>.vsix
 //   node scripts/package-extension.js --install   (builds, then installs into Antigravity IDE)
 
 const fs = require('fs');

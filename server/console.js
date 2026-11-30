@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Antigravity Bridged Live Console: a local web page that shows Claude and
+// Arcwright Live Console: a local web page that shows Claude and
 // Antigravity working together in real time, and lets the user steer the agent.
 // Zero dependencies. Listens on 127.0.0.1 only.
 //
@@ -295,9 +295,9 @@ const server = http.createServer(async (req, res) => {
       // this is the real console, not another program squatting the port.
       const nonce = url.searchParams.get('nonce');
       const proof = nonce && /^[a-f0-9]{16,64}$/.test(nonce) ? crypto.createHmac('sha256', TOKEN).update(nonce).digest('hex') : undefined;
-      return json(res, 200, { ok: true, app: 'antigravity-bridged-console', version: pkg.version, proof });
+      return json(res, 200, { ok: true, app: 'arcwright-console', version: pkg.version, proof });
     }
-    if (!authorized(req, url)) return json(res, 401, { error: 'This console needs its key. Open it from Claude (antigravity_console) or the IDE extension.', code: 'key' });
+    if (!authorized(req, url)) return json(res, 401, { error: 'This console needs its key. Open it from Claude (arcwright_console) or the IDE extension.', code: 'key' });
     if (url.pathname === '/api/projects') return json(res, 200, { projects: bridge.listProjects() });
     if (url.pathname === '/api/models') return json(res, 200, { models: await getModels() });
 
@@ -330,4 +330,4 @@ server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') { console.error(`Port ${PORT} is busy (the console may already be running).`); process.exit(0); }
   console.error(e); process.exit(1);
 });
-server.listen(PORT, HOST, () => console.log(`Antigravity Bridged console: http://localhost:${PORT}/?t=${TOKEN}`));
+server.listen(PORT, HOST, () => console.log(`Arcwright console: http://localhost:${PORT}/?t=${TOKEN}`));
