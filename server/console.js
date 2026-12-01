@@ -99,6 +99,8 @@ function projectState(projectDir) {
         allow_commands: Boolean(r.skip_permissions), settings_from: r.settings_from || 'claude',
         started_at: r.started_at, finished_at: r.finished_at, duration_seconds: r.duration_seconds,
         changes: r.changes, error: r.error,
+        takeover_from: typeof r.takeover_from === 'string' ? r.takeover_from : undefined,
+        limit: r.limit && typeof r.limit.model === 'string' ? { model: r.limit.model, kind: r.limit.kind === 'quota' ? 'quota' : 'rate', until: String(r.limit.until || '') } : undefined,
       })),
       notes: m.notes || [],
     };
@@ -299,7 +301,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (!authorized(req, url)) return json(res, 401, { error: 'This console needs its key. Open it from Claude (arcwright_console) or the IDE extension.', code: 'key' });
     if (url.pathname === '/api/projects') return json(res, 200, { projects: bridge.listProjects() });
-    if (url.pathname === '/api/models') return json(res, 200, { models: await getModels() });
+    if (url.pathname === '/api/models') {
+      // Models that reached a usage limit, keyed by model (all levels of an Antigravity model share it).
+      const limits = Object.values(bridge.activeLimits()).map((l) => ({ key: require('./limits').limitKey(l.model), kind: l.kind, until: l.until }));
+      return json(res, 200, { models: await getModels(), limits });
+    }
 
     const projectDir = projectFrom(url);
     if (!projectDir) return json(res, 404, { error: 'Unknown project' });

@@ -35,6 +35,7 @@ Arcwright turns [Claude Code](https://claude.com/claude-code) into the architect
 - **A team, not a single bot.** Each task runs as its own agent, named by its role ("Front-end engineer", "Test engineer") and on a model Claude picks for the job, with a one-line reason you can see. Several run at once, and each is credited only with the files it touched.
 - **Any model, cloud or local.** Antigravity's models for the hard work; any model on your machine for small tasks, at no cost and without your code leaving the computer. Local servers are found on their own.
 - **You decide which models are used.** Claude chooses by default; you can limit it to the models you allow (only local ones, for example) or set one model for every agent.
+- **Usage limits handled.** When a model runs out of quota or is rate limited mid-task, Arcwright says so, sets the model aside until it should be back, and Claude hands the task to another model, which builds on what is already done. Claude never takes over the coding itself.
 - **A real review loop.** Claude reads every change and runs the checks itself. Fixes continue the same agent conversation, so the agent keeps its context.
 - **You see everything, live.** Specs, every step, results and reviews stream into the console, an interactive map you can zoom, pan and rearrange, and your editor.
 - **Safe by design.** Local agents are confined to the project by a hardened sandbox, your settings live outside the project, the console needs a key, and agent output is framed as data for Claude. See [SECURITY.md](SECURITY.md).
@@ -156,6 +157,17 @@ The [benchmark](bench/README.md) runs 12 small, real coding tasks through Arcwri
 
 The first model measured is the one on the maintainer's laptop; results for other models and hardware are welcome in [bench/results](bench/results/). What this does and does not show: a 9B local model reliably handles small, precisely specified tasks in one or two files, which is the work Claude routes to small local agents. The tasks are small, so the benchmark does not measure larger work (features across many files, unclear bugs), where Antigravity's models stay the right choice. Details per task: [bench/results](bench/results/ollama_qwen3.5_9b.md). Run it on your own models with `npm run bench -- --model <id>`.
 
+## Usage limits
+
+Antigravity models have usage quotas, and some (Claude Opus, for example) run out quickly. When an agent's model reaches its limit:
+
+1. Arcwright recognizes the provider's message (quota used up, or rate limited) and marks the run **Usage limit reached** in the console, the map and the IDE, instead of a bare "failed".
+2. The model is set aside until it should be back: the time the provider gives, or 5 hours for a quota and 10 minutes for a rate limit. Every level of an Antigravity model (`-high`, `-low`...) counts as one. Claude is refused that model until then, and the console shows "Limit, back 18:20" next to it in the models list.
+3. Claude hands the task to another model at once (one you allow, if you limited them), with a reason you can see. The new agent starts a fresh conversation, gets the whole brief, checks what the previous one already did and finishes it. Claude tells you which model took over.
+4. If every model you allow has reached its limit, or you set one model for every agent, Claude stops and asks you instead.
+
+If a limit resets sooner, tell Claude and it will use the model again.
+
 ## Live Console
 
 It opens on its own with the first task, at `http://localhost:4590`. Ask Claude to call `arcwright_console` for a link, or run `node server/console.js`, which prints one. The link carries the console's key; without it the page shows nothing.
@@ -192,7 +204,7 @@ After installing it, reload the window and open the project folder Claude sends 
 | Tool | What it does |
 | --- | --- |
 | `arcwright_dispatch` | Assign a new task to an agent. Returns status, the agent's summary, changed files and its report. |
-| `arcwright_followup` | Send fixes on a task, in the same agent conversation. |
+| `arcwright_followup` | Send fixes on a task, in the same agent conversation. With another `model`, hand the task to that model (after a usage limit, or between Antigravity and a local model). |
 | `arcwright_wait` | Keep waiting for a task that's still running. |
 | `arcwright_get_task` | Status, run history, last result and full report of a task. |
 | `arcwright_list_tasks` | All tasks in the project. |
@@ -212,6 +224,7 @@ Options for `dispatch` and `followup`:
 | `mode` | `accept-edits` | `accept-edits`, `auto` or `plan` |
 | `skip_permissions` | `false` | Let the agent run terminal commands without asking (only when you allow it) |
 | `timeout_minutes` | `30` | Hard limit for the run (1 to 240) |
+| `ignore_limit` | `false` | Use a model that reached its usage limit earlier, when you say its limit has reset |
 | `wait_seconds` | `300` | How long the call blocks before returning `running` |
 
 ## Configuration
@@ -232,6 +245,8 @@ Optional environment variables. With the installer script, set them in the `env`
 | `AGB_OPENAI_BASE_URL` | Any other OpenAI-compatible server, for `openai:<model>` agents |
 | `AGB_OPENAI_API_KEY` | Its API key, if it needs one |
 | `AGB_LOCAL_CONTEXT_CHARS` | Conversation budget for OpenAI-compatible servers, in characters (default `48000`) |
+| `AGB_LIMIT_QUOTA_MINUTES` | How long a model that used up its quota is set aside when the provider does not say (default `300`) |
+| `AGB_LIMIT_RATE_MINUTES` | The same for a rate limit (default `10`) |
 
 ## The `.bridge/` folder
 
@@ -291,6 +306,8 @@ npm run test:live
 Arcwright يخلّي Claude Code هو المهندس تاع البروجي، وفريق تاع agents هو اللي يكتب الكود. Claude يخطّط، يكتب spec لكل tâche، ويعطيها لـ agent عندو اسم (كيما "Front-end engineer" ولا "Test engineer") وموديل يختارو حسب الخدمة ويقول علاش. الـ agent يقدر يكون Antigravity في الـ cloud، ولا موديل يخدم في الـ PC تاعك (Ollama، LM Studio، vLLM…) بلا ما يخرج الكود تاعك. بزاف agents يخدمو في نفس الوقت، ومن بعد Claude يراجع الكود ويجرّبو، ويطلب التصليحات حتى تولّي الخدمة مليحة.
 
 **الـ Live Console والـ map:** تشوف الهدرة كاملة لايف وكل خطوة تاع كل agent. الـ map تقدر تزومي فيها، تتحرك، وتحرّك الـ agents، وتكليكي على agent باش تشوف واش راه يدير وعلاش Claude اختار الموديل تاعو. في الـ settings تختار الموديلات اللي Claude يقدر يستعملهم، ولا موديل واحد لكامل الـ agents.
+
+**كي يكمل الـ quota تاع موديل:** Arcwright يفهم بلي الموديل وصل للـ limit تاعو، يبيّنها في الـ console، ويحبس الموديل حتى يرجع. Claude يعطي الـ tâche لموديل آخر من اللي خلّيتهم، والـ agent الجديد يكمّل من وين حبس اللي قبلو. Claude يقولّك شكون كمّل وعلاش، وعمرو ما يكمّل الكود بروحو. إذا كاع الموديلات اللي خلّيتهم كملو، يحبس ويسقسيك.
 
 **الأمان:** الـ agents المحليين ما يخرجوش من البروجي، الـ settings تاعك ما تتبدّلش من البروجي، والـ console تخدم بـ key. التفاصيل في [SECURITY.md](SECURITY.md).
 

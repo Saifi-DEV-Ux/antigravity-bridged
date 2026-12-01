@@ -16,6 +16,12 @@ const report = (prompt.match(/\.bridge\/reports\/[\w.-]+\.md/) || [])[0];
 const isFollowup = /follow-up/i.test(prompt);
 
 if (process.env.FAKE_AGY_FAIL) { console.error('simulated failure'); process.exit(3); }
+// Models listed here are out of quota: start, then stop the way agy does.
+if (model && (process.env.FAKE_AGY_LIMIT_MODELS || '').split(',').includes(model)) {
+  if (streaming) console.log(JSON.stringify({ event: 'init', conversation_id: 'limited-conv', init: { permission_mode: 'request-review' } }));
+  console.error(`Error: Usage limit reached for ${model}. Try again in 2 hours.`);
+  process.exit(1);
+}
 const delay = Number(process.env.FAKE_AGY_DELAY_MS || 0);
 const emit = (o) => { if (streaming) console.log(JSON.stringify(o)); };
 // Like the real agy on macOS: report paths in their real (symlink-resolved) form.

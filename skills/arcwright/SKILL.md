@@ -18,10 +18,22 @@ The settings the user picks there (the model or the models you may use, the mode
 Each dispatched task runs as its own agent (Antigravity or a local model), in parallel if you send several before waiting. Treat them as a team of specialists:
 
 - **`agent`**: give each one a role name, as you'd call a specialist on a team: "Front-end engineer", "Technical writer", "Test engineer", "Database engineer". Use distinct names when agents run at the same time. The user sees the name on the agent in the Live Console, and Antigravity gets it as its role.
-- **`model`** (required): never leave it to a default. Call `arcwright_models` with the `project_dir` and pick for the job, for example a high-reasoning model (`gemini-4-neon-high`, `claude-opus-5-5-high`) for complex code, a fast one (`gemini-3.8-flash-medium`) for docs and small edits, a local model for small precise tasks. The user sees it on the agent. A follow-up reuses the task's model unless you pass another.
+- **`model`** (required): never leave it to a default. Call `arcwright_models` with the `project_dir` and pick for the job, for example a high-reasoning model (`gemini-4-neon-high`) for complex code, a fast one (`gemini-3.8-flash-medium`) for docs and small edits, a local model for small precise tasks. The user sees it on the agent. A follow-up reuses the task's model unless you pass another.
+- **Spend scarce quota wisely**: in Antigravity, Claude models (`claude-opus-*`, `claude-sonnet-*`) can have a much smaller usage quota than Gemini models. Keep them for the tasks that really need them, not as the default for every task, and prefer Gemini for long or multi-file work.
 - **`model_reason`**: always add one short sentence on why this model fits this task ("Multi-file feature with unclear edge cases: high-reasoning model"). The user sees it on the agent and in the transcript.
 - **The user's control**: in the console the user can limit the models you may use (the models list and dispatch results say so), or set one model for every agent. Choose only among the allowed models; if a dispatch is refused because the model is not allowed, pick one from the list it gives. Never try to work around the user's choice.
 - **Parallel work**: give agents that run at the same time separate files, and say so in each spec ("other agents are working on other files: only touch X"). Dispatch with `wait_seconds: 0`, then `arcwright_wait` on each.
+
+## When a model reaches its usage limit
+
+A result that says **"Usage limit"** means the agent's model ran out of quota or was rate limited, often in the middle of the task. Arcwright sets that model aside until it should be back (and refuses it until then), and shows the limit in the console.
+
+- **Never finish the task yourself.** A usage limit is not a reason to write the code: it is a reason to switch models.
+- **Switch at once**, without asking: call `arcwright_followup` on the same task with `model` set to another model (one the user allows, when they limited them; the result lists those still available), a `model_reason` such as "gemini-4-neon-high took over: claude-opus-5-5-high reached its usage limit", and a short message saying the previous agent stopped at its limit. The new agent starts a fresh conversation, gets the whole brief, checks what is already done and finishes the spec.
+- Choose a model of similar strength for the task; a local model only if the task suits one.
+- **Tell the user** in a line which model took over and why.
+- If every allowed model has reached its limit, or the user set one model for every agent, stop and ask the user whether to wait or to change the models in the console.
+- If the user says a model's limit has reset, pass `ignore_limit: true` to use it again.
 
 ## Local agents (experimental): route each task to the agent that fits it
 
@@ -35,7 +47,7 @@ Choose among them from what the list shows:
 - **Local model**: tests for existing code, documentation, a change inside one or two files, boilerplate, renames, a function from a clear specification. On the bridge's benchmark of such tasks, a 9B model with tool calling passed 12 of 12 on the first try (see `bench/results` for the models measured so far). What made them pass is the spec: name the exact files and functions, give the exact messages and values to use, and write acceptance checks with concrete inputs and expected outputs.
 - **Antigravity**: features across several files, unclear bugs, architecture, anything that needs judgment, unless the user has a large local model they want used.
 - **Privacy**: when the user says the code must stay on their machine, use local models only, and say so.
-- **Escalate**: after two follow-ups that a local agent did not fix, dispatch the task again to an Antigravity model and tell the user why.
+- **Escalate**: after two follow-ups that a local agent did not fix, hand the task to an Antigravity model (`arcwright_followup` with that `model`: the new agent starts fresh and builds on what is done) and tell the user why.
 - Local agents can read and edit files in the project; they run terminal commands only when the user allowed commands in the console. Without commands they cannot run the checks, so run them yourself during review, and put what failed (the command and its output) in the follow-up.
 - Several small local tasks can run in parallel only if the user's machine has room for it; one model on one GPU runs them one after another, so prefer sending them in sequence.
 - Tell the user which agent you chose for each task and why, in a few words.

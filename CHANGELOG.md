@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0 (2026-12-01)
+
+Usage limits: when a model runs out, the work moves to another model instead of stopping.
+
+- **Limits recognized**: when a run fails because its model used up its quota or was rate limited (Antigravity's "Usage limit reached", `QUOTA_EXHAUSTED`, `RATE_LIMITED`, high traffic, or HTTP 429 from a model server), the run is marked **Usage limit reached** in the console, the live map and the IDE extension, with the provider's message, instead of a bare failure.
+- **The model is set aside** until it should be back: the time the provider gives, or 5 hours for a quota and 10 minutes for a rate limit (`AGB_LIMIT_QUOTA_MINUTES`, `AGB_LIMIT_RATE_MINUTES`). All levels of an Antigravity model share one limit. Claude is refused that model until then, with the allowed models still available; `arcwright_models` and the console's models list show what is limited and until when. A model that works again is cleared. `ignore_limit: true` uses it anyway when the user says its limit has reset.
+- **Hand a task to another model**: `arcwright_followup` with a new `model` after a usage limit, or between Antigravity and a local model, starts a fresh conversation for the new agent with the whole brief, told to check what is already done and finish it. Before, a follow-up across providers passed one provider's conversation to the other, and a task whose first run failed could not be continued.
+- **The result tells Claude what to do**: never finish the task itself, hand it to another allowed model at once, and tell the user which model took over and why; stop and ask when every allowed model is limited or the user set one model for every agent. The skill says the same, and no longer suggests Claude Opus as a default for complex code, since its quota in Antigravity can be small.
+- The console's transcript and map show which model took over and from which.
+- Tests: limit messages recognized (and look-alikes ignored), the run marked and the model refused with the alternatives, the takeover in a fresh conversation, and the limit cleared by a successful run.
+
 ## 2.0.0 (2026-11-30)
 
 Antigravity Bridged is now **Arcwright**.
