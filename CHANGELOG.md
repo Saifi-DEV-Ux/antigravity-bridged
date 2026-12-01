@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.0 (2026-12-01)
+
+Know when there is a new version.
+
+- **Update notice**: Claude Code updates plugins from third-party marketplaces only when the user turns auto-update on, so many users never heard of new versions. The Live Console now checks once a day whether a newer Arcwright is on GitHub and shows one line under its header (with "What's new" and how to update) until dismissed for that version. Claude mentions it once per session, in the result of its first dispatch, console or models call. The MCP server itself never goes online for it.
+- The check is a plain GET of the public `.claude-plugin/plugin.json` on GitHub: nothing about the user or their projects is sent. Turn it off with `AGB_NO_UPDATE_CHECK=1`; it is also off with Claude Code's `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` or `DISABLE_UPDATES`. SECURITY.md says so.
+- README: a "Get updates on their own" step after installing (turn on auto-update for the arcwright marketplace in `/plugin`), the commands to update by hand, and watching releases on GitHub.
+- Tests: version comparison, the daily cache, the switches that turn the check off, and the notice in the console API and in Claude's results.
+
 ## 2.1.0 (2026-12-01)
 
 Usage limits: when a model runs out, the work moves to another model instead of stopping.

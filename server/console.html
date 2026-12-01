@@ -74,6 +74,16 @@
   /* ---------- header: where you are, what is happening now, and the one action that matters ---------- */
   header.top { min-height: var(--header-h); display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--surface); min-width: 0; }
   .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; white-space: nowrap; }
+  /* A newer version: one quiet line under the header, until it is dismissed. */
+  header.top.has-upd { flex-wrap: wrap; row-gap: 0; padding-top: 8px; }
+  header.top.has-upd > :not(.upd) { margin-bottom: 8px; }
+  .upd { order: 20; flex-basis: 100%; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin: 0 -16px; padding: 7px 16px 8px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-2); }
+  .upd[hidden] { display: none; }
+  .upd b { color: var(--text); font-weight: 600; }
+  .upd code { font-family: var(--mono); font-size: 11.5px; color: var(--text); }
+  .upd a { color: var(--agy); }
+  .upd-x { margin-left: auto; background: none; border: 0; padding: 0; color: var(--text-3); text-decoration: underline; text-underline-offset: 2px; }
+  .upd-x:hover { color: var(--text); }
   .mark { display: block; width: 18px; height: 14px; position: relative; flex: none; }
   .mark::before, .mark::after { content: ""; position: absolute; top: 2px; width: 10px; height: 10px; border-radius: 2px; }
   .mark::before { left: 0; background: var(--claude); }
@@ -439,6 +449,11 @@
   <button class="hbtn" id="btn-tasks" type="button" aria-controls="tasks-pane" aria-expanded="false">Tasks</button>
   <button class="hbtn" id="btn-agent" type="button" aria-controls="inspector" aria-expanded="false">Agent</button>
   <span class="conn" id="conn" role="status">Offline</span>
+  <div class="upd" id="upd" role="status" hidden>
+    <span class="upd-t" id="upd-t"></span>
+    <a id="upd-link" href="https://github.com/Saifi-DEV-Ux/arcwright/releases" target="_blank" rel="noopener noreferrer">What's new</a>
+    <button class="upd-x" id="upd-x" type="button">Dismiss</button>
+  </div>
 </header>
 <div class="sr-only" id="sr-status" role="status" aria-atomic="true"></div>
 
@@ -2369,10 +2384,32 @@
   }).observe($("stage"));
   setInterval(() => { if (viz.on && !document.hidden && !$("map").contains(document.activeElement)) vizSchedule(); }, 5000); // fade old wires
 
+  // ---------- update notice ----------
+  // Claude Code only updates this plugin on its own when the user turns auto-update on,
+  // so the console says when a newer version is out, until dismissed for that version.
+  async function loadUpdate() {
+    try {
+      const u = await api("/api/update");
+      const ver = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
+      if (!u.update_available || !ver.test(u.latest) || !ver.test(u.current)) return;
+      let seen = null; try { seen = localStorage.getItem("arcwright.update.dismissed"); } catch { /* storage off */ }
+      if (seen === u.latest) return;
+      $("upd-t").replaceChildren(el("b", null, `Arcwright ${u.latest} is available`), document.createTextNode(` (you have ${u.current}). To update, in Claude Code: `),
+        el("code", null, "/plugin"), document.createTextNode(", Marketplaces, arcwright. Turn on auto-update there to get later versions on their own."));
+      $("upd").hidden = false; $("top").classList.add("has-upd"); syncHeader();
+      $("upd-x").onclick = () => {
+        try { localStorage.setItem("arcwright.update.dismissed", u.latest); } catch { /* storage off */ }
+        $("upd").hidden = true; $("top").classList.remove("has-upd");
+        document.documentElement.style.removeProperty("--header-h"); syncHeader();
+      };
+    } catch { /* optional */ }
+  }
+
   // ---------- boot ----------
   const syncHeader = () => document.documentElement.style.setProperty("--header-h", `${$("top").offsetHeight}px`);
   window.addEventListener("resize", syncHeader); syncHeader();
   loadModels();
+  loadUpdate();
   if (params.get("view") === "map") vizShow(true);
   loadProjects().catch((e) => { setNow(e.message, { idle: true }); });
 })();

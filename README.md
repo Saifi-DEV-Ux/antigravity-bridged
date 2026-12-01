@@ -69,7 +69,25 @@ On a Claude Code version older than 2.1.275, add the marketplace first, then ins
 
 From a terminal, use `claude plugin marketplace add Saifi-DEV-Ux/arcwright` and `claude plugin install arcwright@arcwright`.
 
-The plugin brings the MCP server and the `arcwright` skill, which teaches Claude the architect workflow. Install it for your user (the default), not for a single project, so Arcwright works in every project you open. Then run `/reload-plugins` or restart Claude Code. Update it later from `/plugin`, or with `claude plugin update arcwright`.
+The plugin brings the MCP server and the `arcwright` skill, which teaches Claude the architect workflow. Install it for your user (the default), not for a single project, so Arcwright works in every project you open. Then run `/reload-plugins` or restart Claude Code.
+
+### Get updates on their own
+
+Claude Code updates plugins from marketplaces other than Anthropic's only when you turn auto-update on, so do it once after installing:
+
+1. In Claude Code, run `/plugin` and open the **Marketplaces** tab.
+2. Select **arcwright** and turn **auto-update** on.
+
+From then on, a few minutes after a session starts, Claude Code fetches new versions and tells you ("Plugin updated: arcwright"); run `/reload-plugins` or start a new session to use them.
+
+Without auto-update, the Live Console shows a line when a newer version is out, and Claude mentions it once per session. To update by hand:
+
+```
+claude plugin marketplace update arcwright
+claude plugin update arcwright@arcwright
+```
+
+To hear of each release with its notes, watch the repository on GitHub (Watch, Custom, Releases).
 
 If you installed it with `install.ps1` or `install.sh` before, remove that copy first (`install.ps1 -Uninstall` or `./install.sh --uninstall`), or Claude will see every tool twice.
 
@@ -247,6 +265,7 @@ Optional environment variables. With the installer script, set them in the `env`
 | `AGB_LOCAL_CONTEXT_CHARS` | Conversation budget for OpenAI-compatible servers, in characters (default `48000`) |
 | `AGB_LIMIT_QUOTA_MINUTES` | How long a model that used up its quota is set aside when the provider does not say (default `300`) |
 | `AGB_LIMIT_RATE_MINUTES` | The same for a rate limit (default `10`) |
+| `AGB_NO_UPDATE_CHECK` | Set to `1` so the console never checks GitHub for a newer version (also off with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` or `DISABLE_UPDATES`) |
 
 ## The `.bridge/` folder
 
@@ -308,6 +327,8 @@ Arcwright يخلّي Claude Code هو المهندس تاع البروجي، و�
 **الـ Live Console والـ map:** تشوف الهدرة كاملة لايف وكل خطوة تاع كل agent. الـ map تقدر تزومي فيها، تتحرك، وتحرّك الـ agents، وتكليكي على agent باش تشوف واش راه يدير وعلاش Claude اختار الموديل تاعو. في الـ settings تختار الموديلات اللي Claude يقدر يستعملهم، ولا موديل واحد لكامل الـ agents.
 
 **كي يكمل الـ quota تاع موديل:** Arcwright يفهم بلي الموديل وصل للـ limit تاعو، يبيّنها في الـ console، ويحبس الموديل حتى يرجع. Claude يعطي الـ tâche لموديل آخر من اللي خلّيتهم، والـ agent الجديد يكمّل من وين حبس اللي قبلو. Claude يقولّك شكون كمّل وعلاش، وعمرو ما يكمّل الكود بروحو. إذا كاع الموديلات اللي خلّيتهم كملو، يحبس ويسقسيك.
+
+**La mise à jour:** Claude Code ما يبدّلش الـ plugin وحدو حتى تشعل l'auto-update: في `/plugin`، روح لـ Marketplaces، اختار arcwright وشعّل auto-update. إذا ما شعلتهاش، الـ console تقولّك كي تخرج version جديدة، وClaude يقولّك مرة في كل session.
 
 **الأمان:** الـ agents المحليين ما يخرجوش من البروجي، الـ settings تاعك ما تتبدّلش من البروجي، والـ console تخدم بـ key. التفاصيل في [SECURITY.md](SECURITY.md).
 
