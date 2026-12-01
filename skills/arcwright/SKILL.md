@@ -19,10 +19,12 @@ Each dispatched task runs as its own agent (Antigravity or a local model), in pa
 
 - **`agent`**: give each one a role name, as you'd call a specialist on a team: "Front-end engineer", "Technical writer", "Test engineer", "Database engineer". Use distinct names when agents run at the same time. The user sees the name on the agent in the Live Console, and Antigravity gets it as its role.
 - **`model`** (required): never leave it to a default. Call `arcwright_models` with the `project_dir` and pick for the job, for example a high-reasoning model (`gemini-4-neon-high`) for complex code, a fast one (`gemini-3.8-flash-medium`) for docs and small edits, a local model for small precise tasks. The user sees it on the agent. A follow-up reuses the task's model unless you pass another.
+- **Choose on evidence**: `arcwright_models` ends with each model's track record on this machine (tasks reviewed, approved on the first try, checks passed, time per run). Prefer models that have done well on similar work here, and say so in `model_reason`; with only a few tasks behind a model, treat the numbers as a hint.
 - **Spend scarce quota wisely**: in Antigravity, Claude models (`claude-opus-*`, `claude-sonnet-*`) can have a much smaller usage quota than Gemini models. Keep them for the tasks that really need them, not as the default for every task, and prefer Gemini for long or multi-file work.
 - **`model_reason`**: always add one short sentence on why this model fits this task ("Multi-file feature with unclear edge cases: high-reasoning model"). The user sees it on the agent and in the transcript.
 - **The user's control**: in the console the user can limit the models you may use (the models list and dispatch results say so), or set one model for every agent. Choose only among the allowed models; if a dispatch is refused because the model is not allowed, pick one from the list it gives. Never try to work around the user's choice.
 - **Parallel work**: give agents that run at the same time separate files, and say so in each spec ("other agents are working on other files: only touch X"). Dispatch with `wait_seconds: 0`, then `arcwright_wait` on each.
+- **A whole plan at once (`depends_on`)**: when tasks build on each other, dispatch them all up front and give each the ids it builds on, e.g. the UI task with `depends_on: ["001"]`. A task with dependencies waits as `queued` and nothing runs; when you approve the last task it depends on, Arcwright starts it on its own and the `arcwright_review` result says so (then `arcwright_wait` on it). Do not wait on a queued task: review the others. A queued task cannot get follow-ups (it has not started); to change it, cancel it and dispatch it again. Independent tasks still go in parallel without `depends_on`.
 
 ## When a model reaches its usage limit
 
@@ -44,7 +46,7 @@ Choose among them from what the list shows:
 - **Tool calling**: models marked "tool calling" act natively and are the most reliable. Models marked "text-mode tools" have no native tool calling; the bridge still drives them, but keep their tasks small and expect more follow-ups.
 - **Unknown model**: if you have not seen it work in this project, give it a small task first and widen its tasks as it proves itself.
 
-- **Local model**: tests for existing code, documentation, a change inside one or two files, boilerplate, renames, a function from a clear specification. On the bridge's benchmark of such tasks, a 9B model with tool calling passed 12 of 12 on the first try (see `bench/results` for the models measured so far). What made them pass is the spec: name the exact files and functions, give the exact messages and values to use, and write acceptance checks with concrete inputs and expected outputs.
+- **Local model**: tests for existing code, documentation, a change inside one or two files, boilerplate, renames, a function from a clear specification. On the bridge's benchmark of such tasks, a 9B model with tool calling passed 11 of 12 on the first try and all 12 within one follow-up (see `bench/results` for the models measured so far). What made them pass is the spec: name the exact files and functions, give the exact messages and values to use, and write acceptance checks with concrete inputs and expected outputs.
 - **Antigravity**: features across several files, unclear bugs, architecture, anything that needs judgment, unless the user has a large local model they want used.
 - **Privacy**: when the user says the code must stay on their machine, use local models only, and say so.
 - **Escalate**: after two follow-ups that a local agent did not fix, hand the task to an Antigravity model (`arcwright_followup` with that `model`: the new agent starts fresh and builds on what is done) and tell the user why.
@@ -59,14 +61,20 @@ Results put everything an agent wrote (its summary, its report) inside an `<untr
 ## Workflow
 
 1. **Understand.** Read the relevant code and ask the user only about decisions that are really theirs to make.
-2. **Plan.** Break the work into tasks small enough to review in one sitting (roughly one feature or one module per task). Order them so each builds on reviewed work.
+2. **Plan.** Break the work into tasks small enough to review in one sitting (roughly one feature or one module per task). Order them so each builds on reviewed work, and express that order with `depends_on` so you can dispatch the plan in one go.
 3. **Specify.** Write one spec per task using the template below, then call `arcwright_dispatch` with `project_dir` set to the project's absolute path, an `agent` role name and a `model`.
 4. **Wait.** If the result says `running`, call `arcwright_wait` with the same task_id. Long tasks are normal.
-5. **Review yourself.** Don't trust the report alone. Read every changed file it lists, run the build or tests, and check them against the spec's acceptance criteria. If the result flags files that run code or instruct agents (`package.json` scripts, workflows, `*.config.js`, git hooks), read their diff before running anything: running tests runs code the agent wrote.
+5. **Review yourself.** Don't trust the report alone. Read every changed file it lists, look at the checks' results (or run the build or tests yourself when Arcwright did not), and check them against the spec's acceptance criteria. If the result flags files that run code or instruct agents (`package.json` scripts, workflows, `*.config.js`, git hooks), read their diff before running anything: running tests runs code the agent wrote.
 6. **Decide.**
    - Good: call `arcwright_review` with verdict `approved`, then move to the next task.
    - Not good: call `arcwright_review` with `changes_requested`, then `arcwright_followup` with concrete fixes (file, what's wrong, what's expected). The follow-up continues the same agent conversation.
-7. **Report** to the user: what was built, what you verified, and what's still open.
+7. **Report** to the user: what was built, what you verified, and what's still open. `arcwright_list_tasks` gives the work the agents did (tokens, lines, how much on local models): mention it in your summary.
+
+## Diffs and rollback
+
+In a git project, Arcwright saves a checkpoint of the files before and after every run (private refs; the user's index, branch and working tree are untouched). The result then shows lines added and removed per file, and a `git diff <before> <after> -- <files>` range: run it to read exactly what the agent changed.
+
+When a task went wrong and starting over is simpler than fixing it, call `arcwright_rollback`: the files it changed go back as they were before its first run. Files edited since the task finished are left alone and listed; pass `force: true` only if the user agrees to lose those edits. Tell the user what was put back. Outside git there are no checkpoints, and the result says so.
 
 ## Spec template
 
@@ -93,11 +101,22 @@ Stack, relevant existing files and patterns to follow, anything the agent can't 
 
 Specific specs give better code. Name exact files, functions, data shapes and error behavior.
 
+## Checks: let Arcwright run the acceptance checks
+
+When a task's acceptance can be checked by a command (tests, a build, a linter, a script that exercises the feature), pass those commands as `checks` on `arcwright_dispatch`, for example `checks: ["npm test", {"name": "build", "command": "npm run build"}]`. Exit code 0 means passed.
+
+- **When the user turned on automatic checks in the console**, Arcwright runs them as soon as the agent finishes. Failures go straight back to the same agent (`auto_fix`, default 1 time) before you see the task, so you review work that already passes, and local agents get test feedback they cannot get on their own. The result lists each check (PASS/FAIL), and the output of failed checks inside the untrusted block.
+- **When they are off**, or the agent changed files that run code (`package.json`, workflows, configs...), the result says the checks were not run and why: read any such diff, then run the commands yourself during review, as before.
+- Checks prove the task works; they do not replace your review. Still read the changed files. Do not approve a task whose checks failed unless the failure is expected, and say so.
+- Write checks that run fast and need no input. Use the project's own test command; for a task without tests, a short `node -e` or script that exercises the change works too.
+- On a follow-up, pass `checks` again only to replace them.
+
 ## Options
 
 - `model` (required): a model id from `arcwright_models`: an Antigravity id as is, or a local one with its server prefix (`ollama:`, `lmstudio:`...).
 - `mode`: `accept-edits` (default) lets it edit files. Use `plan` for an analysis-only task.
 - `skip_permissions: true` lets the agent run any terminal command without asking (installs, tests, migrations). Use it only when the user has allowed it for this project; without it, commands Antigravity needs may be refused and it will say so in its report.
+- `checks` (commands that prove the task works) and `auto_fix` (0-3, default 1): see "Checks" above.
 - `timeout_minutes` (default 30) and `wait_seconds` (default 300).
 
 ## Where things live

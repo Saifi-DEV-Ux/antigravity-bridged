@@ -148,6 +148,8 @@
   section.center { position: relative; background: var(--bg); }
   .taskbar { position: sticky; top: 0; z-index: 4; background: var(--bg); border-bottom: 1px solid var(--line); padding: 14px 28px 12px; }
   .titlerow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: 880px; }
+  .titlerow .revert { display: inline-flex; margin-left: auto; }
+  .titlerow .revert[hidden] { display: none; }
   .taskbar h1 { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: -0.005em; min-width: 0; overflow-wrap: anywhere; }
   .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 2px 8px 2px 6px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--text-2); }
   .chip svg.i { width: 13px; height: 13px; }
@@ -468,7 +470,7 @@
 
   <section class="center" id="center" aria-labelledby="th-title">
     <div class="taskbar" id="taskbar">
-      <div class="titlerow"><h1 id="th-title">All activity</h1><span id="th-chip"></span></div>
+      <div class="titlerow"><h1 id="th-title">All activity</h1><span id="th-chip"></span><button class="hbtn revert" id="th-revert" type="button" hidden title="Put back the files this task changed, as they were before it">Revert task</button></div>
       <div class="sub" id="th-sub"></div>
       <ol class="stepper" id="stepper" aria-label="Progress" hidden></ol>
       <div class="tabs" role="tablist" aria-label="View">
@@ -545,6 +547,13 @@
       </select>
     </label>
     <p class="help" id="cmd-help"></p>
+    <label class="field"><span>Automatic checks</span>
+      <select id="cfg-checks" aria-describedby="checks-help">
+        <option value="">Off</option>
+        <option value="true">On</option>
+      </select>
+    </label>
+    <p class="help" id="checks-help"></p>
     <label class="field"><span>Time limit per run, in minutes</span>
       <input type="number" id="cfg-timeout" min="1" max="240" placeholder="30">
     </label>
@@ -674,7 +683,7 @@
   const offset = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   const ago = (ts) => { const s = (Date.now() - new Date(ts)) / 1000; if (!isFinite(s)) return ""; if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)} min ago`; if (s < 86400) return `${Math.floor(s / 3600)} h ago`; return `${Math.floor(s / 86400)} d ago`; };
   const tok = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n || 0));
-  const STATUS = { running: "Running", awaiting_review: "In review", approved: "Approved", changes_requested: "Changes requested", failed: "Failed", cancelled: "Stopped", created: "Queued" };
+  const STATUS = { running: "Running", awaiting_review: "In review", approved: "Approved", changes_requested: "Changes requested", failed: "Failed", cancelled: "Stopped", created: "Queued", reverted: "Reverted", queued: "Waiting" };
   const statusText = (s) => STATUS[s] || String(s || "").replace(/_/g, " ");
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const OPS = { add: ["A", "Added"], mod: ["M", "Modified"], del: ["D", "Deleted"] };
@@ -822,11 +831,22 @@
     if (all.length > 1 && !sel) return setNow(`${all.length} agents are working. Latest:`, { busy: true, strong: running.title });
     if (running && state.live) return setNow(state.live.text, { busy: true, since: state.live.since, strong: state.live.strong });
     if (running) return setNow("An agent is working on", { busy: true, strong: running.title });
-    const last = state.tasks[state.tasks.length - 1];
+    // A task waiting for others is not news: what matters is the review it waits for.
+    const last = [...state.tasks].reverse().find((t) => t.status !== "queued") || state.tasks[state.tasks.length - 1];
     if (!last) return setNow("Waiting for Claude to send a task", { idle: true });
-    if (last.status === "awaiting_review") return setNow("Claude is reviewing", { strong: last.title });
+    const reviewing = [...state.tasks].reverse().find((t) => t.status === "awaiting_review");
+    if (reviewing) return setNow("Claude is reviewing", { strong: reviewing.title });
     setNow(`Idle. Last task ${statusText(last.status).toLowerCase()} ${ago(last.updated_at)}:`, { idle: true, strong: last.title });
   }
+  $("th-revert").addEventListener("click", async () => {
+    const task = $("th-revert").dataset.task; if (!task) return;
+    if (!confirm("Revert this task? The files it changed go back to how they were before it started. Files edited since it finished are left as they are.")) return;
+    try {
+      const r = await api(`/api/revert?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task }) });
+      const n = r.restored.length + r.removed.length;
+      alert(`${n} file${n === 1 ? "" : "s"} put back.${r.skipped.length ? `\nLeft as they are (edited since the task): ${r.skipped.join(", ")}` : ""}`);
+    } catch (e) { alert(e.message); }
+  });
   $("stop").addEventListener("click", async () => {
     const task = $("stop").dataset.task; if (!task) return;
     if (!confirm("Stop this agent's current run? Claude will see it as stopped.")) return;
@@ -932,9 +952,32 @@
       const last = t.runs[t.runs.length - 1];
       sub.append(el("span", null, t.id), el("span", null, plural(t.runs.length, "run")));
       if (last) sub.append(el("span", null, last.model === "default" ? "Default model" : last.model));
+      const lines = t.runs.reduce((a, r) => [a[0] + (r.lines_added || 0), a[1] + (r.lines_removed || 0)], [0, 0]);
+      if (lines[0] || lines[1]) sub.append(el("span", null, `+${lines[0]} -${lines[1]} lines`));
+      if (t.depends_on && t.depends_on.length) sub.append(el("span", null, `${t.status === "queued" ? "Waits for" : "After"} ${t.depends_on.join(", ")}`));
+    }
+    // Undo a finished task from its checkpoints (git projects).
+    const rv = $("th-revert");
+    rv.hidden = !(t && t.status !== "running" && t.status !== "reverted" && t.runs.some((r) => r.has_checkpoint));
+    rv.dataset.task = t ? t.id : "";
+    if (t) {
+      /* the task's sub line is done */
     } else {
       const name = state.project ? state.project.replace(/[\\/]+$/, "").split(/[\\/]/).pop() : "";
       sub.append(el("span", null, state.tasks.length ? `${plural(state.tasks.length, "task")} in ${name}` : "Nothing yet"));
+      // The work the agents did instead of Claude.
+      let tok = 0, local = 0, add = 0, del = 0;
+      for (const task of state.tasks) for (const r of task.runs) {
+        if (r.tokens) { tok += r.tokens; if (implementer(r.model) !== "Antigravity") local += r.tokens; }
+        add += r.lines_added || 0; del += r.lines_removed || 0;
+      }
+      const k = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : String(n));
+      if (tok) {
+        const s = el("span", null, `Agents wrote it with ${k(tok)} tokens${local ? `, ${k(local)} on local models` : ""}`);
+        s.title = "Tokens the agents used, which Claude did not spend writing the code. Local models cost nothing.";
+        sub.append(s);
+      }
+      if (add || del) sub.append(el("span", null, `+${add} -${del} lines`));
     }
     const sp = $("stepper");
     const unfinished = t && t.status !== "approved";
@@ -1031,7 +1074,7 @@
   };
   async function loadModels() {
     try {
-      const { models, limits = [] } = await api("/api/models");
+      const { models, limits = [], records = {} } = await api("/api/models");
       // Same key as the server: an Antigravity model's levels share one limit.
       const limitKey = (id) => (/^[a-z][a-z0-9-]*:/.test(id) ? id : id.replace(/-(?:low|medium|high|xhigh|max|thinking|fast)$/i, ""));
       const limitOf = (id) => limits.find((l) => l.key === limitKey(id) && Date.parse(l.until) > Date.now());
@@ -1059,6 +1102,13 @@
           }
           lab.dataset.q = `${text} ${m.id}`.toLowerCase();
           lab.append(cb, el("span", "nm", text));
+          // Its record here: work approved on the first try, out of the tasks reviewed.
+          const rec = records[m.id];
+          if (rec && rec.reviewed) {
+            const r = el("span", "sz", `${rec.first_try}/${rec.reviewed}`);
+            r.title = `${rec.first_try} of ${rec.reviewed} tasks approved on the first try (${rec.approved} approved in all) on this machine`;
+            lab.append(r);
+          }
           if (size) lab.append(el("span", "sz", size));
           const lim = limitOf(m.id);
           if (lim) {
@@ -1089,6 +1139,13 @@
     $("cmd-help").textContent = CMD_HELP[v];
     $("cmd-help").classList.toggle("warn", v === "true");
   }
+  function setChecksHelp() {
+    const on = $("cfg-checks").value === "true";
+    $("checks-help").textContent = on
+      ? "When an agent finishes, Arcwright runs the checks Claude gave the task and sends failures back to the agent. They run code the agent wrote: use in projects you trust."
+      : "Claude runs the checks itself during review.";
+    $("checks-help").classList.toggle("warn", on);
+  }
   function renderConfig(force) {
     if (!force && document.activeElement && document.activeElement.closest && document.activeElement.closest("#inspector .field")) return;
     const c = state.config || {};
@@ -1099,6 +1156,8 @@
     setMode(c.mode || "");
     $("cfg-cmd").value = typeof c.allow_commands === "boolean" ? String(c.allow_commands) : "";
     setCmdHelp();
+    $("cfg-checks").value = c.run_checks === true ? "true" : "";
+    setChecksHelp();
     $("cfg-timeout").value = c.timeout_minutes || "";
   }
   $("cfg-mode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.v, true); });
@@ -1139,6 +1198,7 @@
   $("allowed-all").addEventListener("click", () => tickShown(true));
   $("allowed-none").addEventListener("click", () => tickShown(false));
   $("cfg-cmd").addEventListener("change", setCmdHelp);
+  $("cfg-checks").addEventListener("change", setChecksHelp);
   $("cfg-save").addEventListener("click", async () => {
     const body = { model: $("cfg-model").value || undefined, mode: mode || undefined };
     const allowed = [...$("cfg-allowed").querySelectorAll("input:checked")].map((cb) => cb.value);
@@ -1146,6 +1206,10 @@
     const cmd = $("cfg-cmd").value; if (cmd) body.allow_commands = cmd === "true";
     if (cmd === "true" && !(state.config && state.config.allow_commands === true)
       && !confirm("Allow agents to run any terminal command in this project without asking? Only do this for a project you trust.")) return;
+    const checksOn = $("cfg-checks").value === "true";
+    if (checksOn) body.run_checks = true;
+    if (checksOn && !(state.config && state.config.run_checks === true)
+      && !confirm("Run each task's checks (tests, build) automatically when its agent finishes? They run code the agent wrote. Only do this for a project you trust.")) return;
     const t = Number($("cfg-timeout").value); if (t) body.timeout_minutes = t;
     try {
       const { config } = await api(`/api/config?${q()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -1289,12 +1353,43 @@
       return;
     }
     if (ev.kind === "cancel") { note(`stopped ${ev.task}.`, a === "user" ? "You" : "Claude"); return; }
+    if (a === "claude" && ev.kind === "queued") { note(`queued ${ev.task}: it starts once ${(ev.waiting || ev.depends_on || []).join(", ")} ${(ev.waiting || []).length === 1 ? "is" : "are"} approved.`, "Claude"); return; }
+    if (a === "claude" && ev.kind === "unqueued") { note(ev.error ? `could not start ${ev.task}: ${ev.error}` : `started ${ev.task}: ${(ev.depends_on || []).join(", ")} approved.`, "Arcwright"); return; }
+    if (ev.kind === "revert" && (a === "user" || a === "claude")) {
+      const n = (ev.restored || []).length + (ev.removed || []).length, kept = (ev.skipped || []).length;
+      note(`reverted ${ev.task}: ${plural(n, "file")} put back${kept ? `, ${plural(kept, "file")} edited since left as they are` : ""}.`, a === "user" ? "You" : "Claude");
+      return;
+    }
     if (a === "user" && ev.kind === "config") {
       const c = ev.config || {};
       const parts = [c.model ? `model ${c.model}` : "default model", c.mode ? `${c.mode} mode` : null,
         typeof c.allow_commands === "boolean" ? (c.allow_commands ? "commands allowed" : "commands blocked") : null,
+        c.run_checks ? "automatic checks" : null,
         c.timeout_minutes ? `${c.timeout_minutes} min limit` : null].filter(Boolean);
       note(`set the agent to ${parts.join(", ")}.`, "You"); return;
+    }
+    // Arcwright's own work: the task's checks, and failures sent back to the agent.
+    if (a === "arcwright" && ev.kind === "check") {
+      const r = runBlock(ev);
+      if (!r.checks) { r.checks = el("div", "log checks"); r.b.append(r.checks); }
+      const key = `check:${ev.task}#${ev.run}#${ev.name}`;
+      let row = state.rows.get(key);
+      if (!row) {
+        row = el("div", "row");
+        row.append(el("span", "off", offset((new Date(ev.ts) - r.start) / 1000)), el("span", "ic"), el("span", "what"), el("span", "d"));
+        r.checks.append(row); state.rows.set(key, row);
+      }
+      const live = ev.state === "ACTIVE", failed = ev.state === "FAILED";
+      row.classList.toggle("live", live); row.classList.toggle("err", failed);
+      const ic = row.querySelector(".ic"); ic.textContent = "";
+      ic.append(live ? el("span", "ring") : icon(failed ? "xCircle" : "check"));
+      const w = row.querySelector(".what"); w.textContent = "";
+      w.append(document.createTextNode(`Check ${ev.name}${live ? ", running" : failed ? (ev.timed_out ? ", timed out" : `, failed (exit ${ev.exit_code})`) : ", passed"} `), el("span", "mono", ev.command || ""));
+      row.querySelector(".d").textContent = live ? "" : dur(ev.duration);
+      return;
+    }
+    if (a === "arcwright" && ev.kind === "autofix") {
+      note(`sent the failed check${(ev.failed || []).length === 1 ? "" : "s"} (${(ev.failed || []).join(", ")}) back to the agent to fix.`, "Arcwright"); return;
     }
     if (a !== "antigravity") return;
 
@@ -2169,6 +2264,7 @@
     if (ev.actor === "user") {
       if (ev.kind === "config") vizTick(ev, "user", "changed the agent settings");
       if (ev.kind === "cancel") { const a = ev.task && viz.agents.get(ev.task); vizTick(ev, "user", `stopped ${a ? a.name : ev.task}`); }
+      if (ev.kind === "revert") { const a = ev.task && viz.agents.get(ev.task); vizTick(ev, "user", `reverted the ${a ? a.name : ev.task}'s work`); if (a) { a.state = "done"; a.caption = "Reverted"; a.badge = "warn"; } }
       return;
     }
     if (!ev.task) return;
@@ -2186,6 +2282,30 @@
         a.state = "done"; a.caption = ok ? "Approved" : "Changes requested"; a.badge = ok ? "ok" : "warn";
         vizTick(ev, "claude", ok ? `approved the ${a.name}` : `requested changes from the ${a.name}`);
         if (go) vizSend(`c:${a.task}`, a.chanD, ok ? COLORS.ok : COLORS.warn, ok ? "Approved" : "Changes");
+      } else if (ev.kind === "queued") {
+        a.state = "idle"; a.caption = `Waiting for ${(ev.waiting || []).join(", ")}`; a.badge = null; if (ev.model) a.model = ev.model;
+        vizTick(ev, "claude", `queued the ${a.name} after ${(ev.waiting || []).join(", ")}`);
+      } else if (ev.kind === "unqueued") {
+        a.caption = ev.error ? "Could not start" : "Starting"; a.badge = ev.error ? "warn" : null;
+        vizTick(ev, "claude", ev.error ? `could not start the ${a.name}` : `released the ${a.name}`);
+      } else if (ev.kind === "revert") {
+        a.state = "done"; a.caption = "Reverted"; a.badge = "warn";
+        vizTick(ev, "claude", `reverted the ${a.name}'s work`);
+      }
+      return;
+    }
+    if (ev.actor === "arcwright") {
+      if (ev.kind === "check") {
+        if (ev.state === "ACTIVE") {
+          a.state = "busy"; a.caption = `Running check ${ev.name}`; a.badge = null; a.ended = null;
+          viz.claude = { state: "", caption: "Waiting for the checks", badge: null };
+        } else {
+          const ok = ev.state === "PASSED";
+          a.state = ok ? "done" : "warn"; a.caption = ok ? `Check ${ev.name} passed` : `Check ${ev.name} failed`; a.badge = ok ? null : "warn"; a.ended = ev.ts;
+          vizTick(ev, "agy", `check ${ev.name} ${ok ? "passed" : "failed"}`, a.name);
+        }
+      } else if (ev.kind === "autofix") {
+        vizTick(ev, "agy", "got its failed checks back to fix", a.name);
       }
       return;
     }
@@ -2266,7 +2386,7 @@
   function vizScope(extra) {
     if (state.selected) return [state.selected];
     const ids = new Set(activeFromEvents());
-    for (const t of state.tasks) if (["running", "awaiting_review", "changes_requested", "created"].includes(t.status)) ids.add(t.id);
+    for (const t of state.tasks) if (["running", "awaiting_review", "changes_requested", "created", "queued"].includes(t.status)) ids.add(t.id);
     if (extra) ids.add(extra);
     if (!ids.size) { const last = [...state.events].reverse().find((e) => e.task)?.task; if (last) ids.add(last); }
     return [...ids].sort().slice(-MAX_AGENTS);

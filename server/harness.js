@@ -10,7 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { runCommand } = require('./shell');
 
 const BRIDGE_DIR = '.bridge';
 // Folders the agent never reaches: version control, dependencies, and the usual homes
@@ -179,19 +179,11 @@ function walk(dir, visit, depth = 0) {
   }
 }
 
-function runShell(command, cwd, signal) {
-  return new Promise((resolve) => {
-    const child = spawn(command, { cwd, shell: true, windowsHide: true });
-    let out = '';
-    const add = (d) => { if (out.length < 200000) out += d; };
-    child.stdout.on('data', add);
-    child.stderr.on('data', add);
-    const timer = setTimeout(() => { out += `\n(stopped after ${COMMAND_TIMEOUT_MS / 1000} s)`; child.kill(); }, COMMAND_TIMEOUT_MS);
-    const onAbort = () => child.kill();
-    signal?.addEventListener('abort', onAbort);
-    child.on('error', (e) => { clearTimeout(timer); resolve(`Failed to start: ${e.message}`); });
-    child.on('close', (code) => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); resolve(`exit code ${code}\n${out}`); });
-  });
+// Without the bridge's secrets in its environment, and stopped with all it started.
+async function runShell(command, cwd, signal) {
+  const r = await runCommand(command, { cwd, timeoutMs: COMMAND_TIMEOUT_MS, signal });
+  if (r.error) return `Failed to start: ${r.error}`;
+  return `exit code ${r.code}\n${r.output}${r.timedOut ? `\n(stopped after ${COMMAND_TIMEOUT_MS / 1000} s)` : ''}`;
 }
 
 // Run one tool call. Returns { text, written? } or throws ToolError.
@@ -223,14 +215,17 @@ async function runTool(name, args, ctx) {
       const fd = fs.openSync(abs, 'r');
       try { fs.readSync(fd, buf, 0, want, 0); } finally { fs.closeSync(fd); }
       if (buf.includes(0)) throw new ToolError(`${rel} is a binary file.`);
-      buf.length = size; // so the "file is N bytes" note below reports the real size
-      let text = buf.subarray(0, MAX_READ_BYTES).toString('utf8');
+      let text;
       if (args.start_line || args.end_line) {
-        const lines = text.split(/\r?\n/);
+        // A line range can reach past the first 60 KB (up to the 4 MB read above).
+        const lines = buf.toString('utf8').split(/\r?\n/);
         const a = Math.max(1, Number(args.start_line) || 1);
-        const b = Math.min(lines.length, Number(args.end_line) || lines.length);
+        const b = Math.min(lines.length, Number(args.end_line) || lines.length, a + 1999);
         text = lines.slice(a - 1, b).map((l, i) => `${a + i}: ${l}`).join('\n');
-      } else if (buf.length > MAX_READ_BYTES) text += `\n… (file is ${buf.length} bytes; read the rest with start_line/end_line)`;
+      } else {
+        text = buf.subarray(0, MAX_READ_BYTES).toString('utf8');
+        if (size > MAX_READ_BYTES) text += `\n… (file is ${size} bytes; read the rest with start_line/end_line)`;
+      }
       return { text };
     }
     case 'search': {
@@ -304,6 +299,29 @@ function displayParams(name, args, sandbox) {
 
 // ---------- model calls ----------
 
+// POST JSON with Node's http(s), not fetch: a local model can think for minutes before
+// it answers, and fetch gives up after 5 minutes without response headers ("fetch
+// failed"). The caller's signal is the only time limit. Redirects are never followed.
+function postJson(url, body, headers, signal) {
+  return new Promise((resolve, reject) => {
+    let u; try { u = new URL(url); } catch { reject(new Error(`Invalid model server address: ${url}`)); return; }
+    const lib = u.protocol === 'https:' ? require('https') : u.protocol === 'http:' ? require('http') : null;
+    if (!lib) { reject(new Error(`Unsupported model server address: ${url}`)); return; }
+    const data = Buffer.from(JSON.stringify(body));
+    const req = lib.request(u, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': data.length, ...headers } }, (res) => {
+      const chunks = []; let size = 0;
+      res.on('data', (c) => { size += c.length; if (size > 64 * 1024 * 1024) req.destroy(new Error('The model server sent too large a reply.')); else chunks.push(c); });
+      res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', reject);
+    });
+    const onAbort = () => req.destroy(Object.assign(new Error('The request was stopped.'), { name: 'AbortError' }));
+    if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
+    req.on('error', (e) => { signal?.removeEventListener('abort', onAbort); reject(e); });
+    req.on('close', () => signal?.removeEventListener('abort', onAbort));
+    req.end(data);
+  });
+}
+
 // api 'openai': POST {baseUrl}/chat/completions (OpenAI-compatible servers).
 // api 'ollama': POST {baseUrl}/api/chat, Ollama's own API, which lets us set the
 // context size (its OpenAI-compatible endpoint uses a small default).
@@ -317,15 +335,9 @@ async function chat({ api = 'openai', baseUrl, apiKey, model, messages, tools, s
     ? [`${base}/api/chat`, { model, messages, tools, stream: false, ...(numCtx ? { options: { num_ctx: numCtx } } : {}), ...(typeof think === 'boolean' ? { think } : {}) }]
     : [`${base}/chat/completions`, { model, messages, tools, tool_choice: 'auto', stream: false }];
   try {
-    const res = await fetch(url, {
-      redirect: 'error',
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`The model server answered ${res.status}: ${text.slice(0, 300)}`);
+    const res = await postJson(url, body, apiKey ? { authorization: `Bearer ${apiKey}` } : {}, controller.signal);
+    const text = res.text;
+    if (res.status < 200 || res.status >= 300) throw new Error(`The model server answered ${res.status}: ${text.slice(0, 300)}`);
     let data; try { data = JSON.parse(text); } catch { throw new Error(`The model server sent an invalid reply: ${text.slice(0, 200)}`); }
     if (api === 'ollama') {
       if (!data.message) throw new Error('The model server sent no message.');
@@ -442,8 +454,10 @@ async function runAgent(opts) {
   let badCalls = 0;
   const done = (ok, response, error) => ({ ok, response, error, messages, usage, steps: step, toolMode: textMode ? 'text' : 'native' });
 
+  // The run's own timer aborts the signal at the time limit: say which it was.
+  const stopped = () => (Date.now() >= deadline - 1000 ? `Time limit reached after ${step} steps.` : 'Cancelled.');
   while (step < maxSteps) {
-    if (opts.signal?.aborted) return done(false, null, 'Cancelled.');
+    if (opts.signal?.aborted) return done(false, null, stopped());
     if (Date.now() > deadline) return done(false, null, `Time limit reached after ${step} steps.`);
     fitContext(messages, maxContextChars);
 
@@ -464,7 +478,7 @@ async function runAgent(opts) {
         opts.log(`switching to text mode: ${e.message}\n`);
         continue;
       }
-      return done(false, null, opts.signal?.aborted ? 'Cancelled.' : e.message);
+      return done(false, null, opts.signal?.aborted ? stopped() : e.message);
     }
     opts.emit({ kind: 'thinking', step, state: 'DONE', duration: (Date.now() - t0) / 1000 });
     if (reply.usage) {

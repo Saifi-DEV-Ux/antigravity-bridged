@@ -24,6 +24,7 @@ Local models (Ollama, LM Studio and other servers) act only through Arcwright's 
 
 - The console's settings (model, allowed models, mode, terminal commands, time limit) are stored in your own folder (`~/.arcwright/projects/`), never in the project. A repository that ships a `.bridge/config.json`, or an agent that writes one, changes nothing.
 - Turning terminal commands on asks for confirmation in the console.
+- Commands a local agent runs get an environment without the bridge's secrets (variables that look like tokens, keys or passwords, and the usual cloud and API credentials), and are stopped with every process they started.
 
 ### The Live Console
 
@@ -52,6 +53,9 @@ Local models (Ollama, LM Studio and other servers) act only through Arcwright's 
 
 - **Antigravity agents** run inside Antigravity with their own tools and permissions; Arcwright cannot sandbox them. With `skip_permissions` (or commands allowed in the console) they can run any command. Arcwright tells them to stay out of `.bridge/`, flags sensitive files they change, and signs Claude's events so they cannot be forged.
 - **Code an agent writes is untrusted until reviewed.** With terminal commands allowed, a local agent can run anything the shell can. Running a project's tests or build runs code the agent may have written.
+- **Automatic checks** run code the agent wrote, so they are off until you turn them on in the console (it asks you to confirm). They are not run when the agent changed files that run code (`package.json`, workflows, config files, hooks), the commands are signed when Claude sets them so a changed command is never run, they get the same environment without secrets, and their output reaches Claude fenced as untrusted data. Check results in the timeline are signed.
+- **Checkpoints** are private git commits under `refs/arcwright/`, made with a separate index file, so your index, branch and working tree are untouched; untracked files over 5 MB are left out. Rollback writes only files the task changed, inside the project, never in `.git` or `.bridge`, never through a link, and leaves files edited since the task alone unless you force it.
+- **The run log** (`~/.arcwright/runs.ndjson`) holds numbers only: models, durations, tokens, counts and verdicts, with projects and tasks hashed. No code, paths, titles or specs.
 - **Prompt injection** cannot be ruled out: a file or a web page can try to steer an agent. Arcwright limits what an agent can reach and frames its output for Claude; Claude's review is the last line.
 - **Same-user programs** can read your files, including the console key; the key protects against other users and other programs that do not run as you.
 - Ports 8000, 8080 and 5000 are probed for local model servers; if they forward to another machine (a tunnel), code sent to a model there leaves your computer.

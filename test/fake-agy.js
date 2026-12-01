@@ -16,6 +16,12 @@ const report = (prompt.match(/\.bridge\/reports\/[\w.-]+\.md/) || [])[0];
 const isFollowup = /follow-up/i.test(prompt);
 
 if (process.env.FAKE_AGY_FAIL) { console.error('simulated failure'); process.exit(3); }
+// A run that fails on its own merits while its reply talks about rate limits and 429s
+// (it was implementing them): not a usage limit.
+if (process.env.FAKE_AGY_FAIL_TALKING_429) {
+  if (streaming) console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'talk-conv', status: 'FAILED', response: 'Added rate limiting: the API now answers 429 Too Many Requests. RATE_LIMITED is returned in the body. But the tests failed.', error: 'task failed' } }));
+  process.exit(1);
+}
 // Models listed here are out of quota: start, then stop the way agy does.
 if (model && (process.env.FAKE_AGY_LIMIT_MODELS || '').split(',').includes(model)) {
   if (streaming) console.log(JSON.stringify({ event: 'init', conversation_id: 'limited-conv', init: { permission_mode: 'request-review' } }));
@@ -36,6 +42,11 @@ step(2, { state: 'ACTIVE', step_type: 'tool', tool_name: 'write_to_file', tool_i
 setTimeout(() => {
   fs.appendFileSync('app.txt', isFollowup ? 'fixed\n' : 'hello\n');
   if (process.env.FAKE_AGY_STRAY) fs.writeFileSync('stray.txt', 'written by another agent\n'); // no tool event: not ours
+  if (process.env.FAKE_AGY_ALSO_WRITE) { // a second file, credited to the agent
+    const extra = path.join(here, process.env.FAKE_AGY_ALSO_WRITE);
+    fs.writeFileSync(extra, '{}\n');
+    step(4, { state: 'DONE', step_type: 'tool', tool_name: 'write_to_file', tool_info: { name: 'write_to_file', parameters: { Path: extra } } });
+  }
   if (model) fs.writeFileSync('model-used.txt', model);
   if (report) {
     fs.mkdirSync(path.dirname(report), { recursive: true });

@@ -25,8 +25,11 @@ function makeRun(name, endpoint) {
     if (history[0] && history[0].role === 'system' && String(history[0].content).includes('How to use tools:')) ep.toolMode = 'text';
     ctx.log(`[${new Date().toISOString()}] ${name} ${ep.api} ${ep.baseUrl} model=${model} tools=${ep.toolMode || 'native'} mode=${r.mode} commands=${Boolean(r.skip_permissions)}\n`);
 
+    // The time limit also stops a model request or a command in progress, not only the
+    // next step.
     const controller = new AbortController();
     const timeoutMs = r.timeout_minutes * 60 * 1000;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const out = await runAgent({
       ...ep,
       model,
@@ -41,7 +44,7 @@ function makeRun(name, endpoint) {
       credit: ctx.credit,
       log: ctx.log,
       signal: controller.signal,
-    });
+    }).finally(() => clearTimeout(timer));
 
     try { fs.writeFileSync(file, JSON.stringify(out.messages, null, 1)); } catch (e) { ctx.log(`could not save the conversation: ${e.message}\n`); }
     ctx.log(`\n[${out.ok ? 'done' : 'failed'} after ${out.steps} steps] ${out.error || ''}\n`);

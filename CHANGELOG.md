@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.5.0 (2026-12-01)
+
+Plans with dependencies.
+
+- **`depends_on`**: `arcwright_dispatch` takes the ids of earlier tasks a new one builds on. Until they are all approved, the task waits as `queued` and nothing runs; when Claude approves the last of them, Arcwright starts it on its own and the `arcwright_review` result names it. Claude can dispatch a whole plan in order, in one go, and every step builds on reviewed work.
+- A queued task returns at once from `arcwright_wait`, refuses follow-ups (it has not started), shows what it waits for in `arcwright_list_tasks` and the result, and can be cancelled (it then never starts). Its run options are signed when it is queued, so a change to its task file (turning on commands, another model) keeps it from starting instead.
+- Console: a **Waiting** status, "Waits for 001, 002" on the task, and the queueing and release in the transcript and on the map.
+- Skill: dispatching a plan with `depends_on`.
+- Tests: queueing, release on approval, cancel while waiting, changed options, unknown ids.
+
+## 2.4.0 (2026-12-01)
+
+Automatic checks, diffs and rollback, a track record for every model, and fixes from a review by two outside experts.
+
+- **Local agents can read files again**: since 1.5.0, the local agents' `read_file` tool crashed on every call (it assigned to a Buffer's read-only `length`), so a local model could not read its spec or the code and often ran out of steps. Found by a live run of this version with `ollama:qwen3.5:9b`: the same task went from failing after 205 s to passing its checks in 41 s. A line range can now also reach past the first 60 KB of a file. Tests now cover reading.
+- **Long model answers no longer fail**: a local model that thought for more than 5 minutes before answering got "fetch failed" (Node's fetch gives up waiting for response headers), although the run allows 10 minutes per request. Model requests now use Node's http module, with the run's own time limit as the only limit. Found by the benchmark.
+- **Benchmark rerun** with these fixes: `ollama:qwen3.5:9b` passed 11 of 12 tasks on the first try and 12 of 12 within one follow-up, median 69 s per task (README and `bench/results` updated).
+- **Automatic checks**: Claude can give a task the commands that prove it works (`checks: ["npm test"]`). With **Automatic checks** turned on in the console, Arcwright runs them as soon as the agent finishes, shows each one live in the transcript and on the map, and sends failures (command, exit code, end of output) back to the same agent in the same conversation before Claude reviews (`auto_fix`, default 1, up to 3). Claude then gets each check marked PASS or FAIL, the files changed across the automatic fixes, and the output of failed checks fenced as untrusted data. Approving a task whose checks failed adds a warning.
+- Checks are off until the user turns them on (the console asks to confirm), are not run when the agent changed files that run code, and are signed when Claude sets them so a command changed in the task file is never run. Check results in the timeline are signed too. When they are off, Claude is told the commands and runs them during review.
+- **Commands without secrets**: commands run by local agents (and checks) get an environment without variables that look like tokens, keys or passwords, or the usual cloud and API credentials, and a timeout or a stop now ends every process they started, not just the shell (`server/shell.js`).
+- **Local agents stop at their time limit** even in the middle of a model request or a command; before, the limit was only checked between steps.
+- **No duplicate task numbers**: a task number is claimed with an exclusive create, so two Claude sessions dispatching at once never collide.
+- **Cancel** no longer edits the task file while its worker runs; it leaves a signal file the worker reads. On macOS and Linux, a cancelled task ended as "failed" or stayed "running" (a stopped worker still looks alive until it is reaped); cancel now records the cancellation itself when it stops the worker.
+- Test failures on GitHub Actions also show as annotations on the pull request.
+- **No false usage limits**: only the provider's own messages are scanned, never the agent's reply, so an agent working on rate limiting does not bench its model.
+- **Bounded timeline**: past 50 MB (`AGB_TIMELINE_MAX_BYTES`) a project's live timeline starts over and keeps the previous one; the console reads only its latest 4 MB when it connects.
+- **Checkpoints and real diffs**: in a git project, the files are saved before and after every run as private commits (`refs/arcwright/<task>/run<N>-before|after`), with a separate index so the user's index, branch and working tree are untouched. Results show lines added and removed per file and give Claude the `git diff` range; the console shows the totals on each task. `AGB_NO_CHECKPOINTS=1` turns them off.
+- **Rollback**: `arcwright_rollback` and a **Revert task** button in the console put every file a task changed back as it was before its first run. Files edited since the task finished are left alone and listed, unless `force`. The task is marked reverted.
+- **Track record**: a private log of every run and review (`~/.arcwright/runs.ndjson`, numbers only, projects and tasks hashed) gives each model a record on this machine: tasks approved on the first try, checks passed, failures, time per run. `arcwright_models` shows it to Claude, which routes on evidence; the console's models list shows each model's first-try record.
+- **Work kept off Claude**: each run records its tokens and lines; `arcwright_list_tasks` and the console's project view show how many tokens the agents used (and how many on local models, at no cost) instead of Claude.
+- Skill: when and how to pass checks, and reviewing their results. Also choosing models on their track record, reading exact diffs, rollback, and reporting the agents' work.
+- Tests for every fix and for the checks (off by default, the fix loop, auto_fix 0, changed commands, sensitive files, signed events, cancel).
+
 ## 2.3.0 (2026-12-01)
 
 The Antigravity IDE extension keeps itself up to date.

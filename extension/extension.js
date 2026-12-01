@@ -81,7 +81,7 @@ function timelineKey() {
 }
 function trustedEvent(ev) {
   if (!ev || typeof ev !== 'object') return false;
-  if (ev.actor !== 'claude' && ev.actor !== 'user') return true;
+  if (ev.actor !== 'claude' && ev.actor !== 'user' && ev.actor !== 'arcwright') return true;
   const key = timelineKey(); if (!key || typeof ev.sig !== 'string') return false;
   const { sig, ...body } = ev;
   return sig === require('crypto').createHmac('sha256', key).update(JSON.stringify(body)).digest('hex').slice(0, 32);
@@ -338,6 +338,18 @@ class Tracker {
       return;
     }
     if (ev.actor === 'user' && ev.kind === 'config') { this.log('You', `changed the agent settings: ${JSON.stringify(ev.config)}`); return; }
+    // The task's checks, run by Arcwright when the agent finished.
+    if (ev.actor === 'arcwright') {
+      if (ev.kind === 'check' && ev.state === 'ACTIVE') setBusy(`Checking · ${ev.name}`, `Running ${ev.command}`);
+      else if (ev.kind === 'check') {
+        const ok = ev.state === 'PASSED';
+        this.log('Arcwright', `check ${ev.name} ${ok ? 'passed' : 'failed'} on ${title}${ev.duration ? ` (${ev.duration}s)` : ''}`);
+        if (!ok) setIdle(`Check failed · ${title}`);
+      } else if (ev.kind === 'autofix') {
+        this.log('Arcwright', `sent the failed checks on ${title} back to the agent`);
+      }
+      return;
+    }
     if (ev.kind === 'cancel') { this.log(ev.actor === 'user' ? 'You' : 'Claude', `stopped ${task}`); return; }
     if (ev.actor !== 'antigravity') return;
 
