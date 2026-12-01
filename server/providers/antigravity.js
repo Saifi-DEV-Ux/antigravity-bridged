@@ -104,7 +104,7 @@ function listModels() {
 }
 
 // Run one task turn. ctx: { projectDir, run, model, logRel, log(text), emit(event), setPid(pid), credit(path) }.
-// Resolves to { ok, status, conversation_id, response, usage, denied_actions, error, exit_code, streamed, output }.
+// Resolves to { ok, status, conversation_id, response, usage, denied_actions, error, exit_code, streamed, diagnostics }.
 async function run(ctx) {
   const { projectDir, run: r, model } = ctx;
   const agy = findAgy();
@@ -124,10 +124,14 @@ async function run(ctx) {
   let pending = '';
   let parsed = null;
   let streamed = false;
+  // What agy printed outside its event stream (stderr, plain lines): a usage-limit
+  // message often only shows up there.
+  let diag = '';
+  const note = (text) => { diag = (diag + text).slice(-8000); };
   const onLine = (line) => {
     const t = line.trim();
-    if (!t.startsWith('{')) return;
-    let e; try { e = JSON.parse(t); } catch { return; }
+    if (!t.startsWith('{')) { if (t) note(`${t}\n`); return; }
+    let e; try { e = JSON.parse(t); } catch { note(`${t.slice(0, 500)}\n`); return; }
     if (e.event) {
       streamed = true;
       if (e.event === 'result') parsed = e.result;
@@ -150,6 +154,7 @@ async function run(ctx) {
   });
   child.stderr.on('data', (d) => {
     ctx.log(d);
+    note(String(d));
     ctx.emit({ kind: 'stderr', text: String(d).slice(0, 2000) });
   });
 
@@ -171,6 +176,7 @@ async function run(ctx) {
     error: ok ? undefined : (parsed?.error || `agy exited with code ${code}; see ${ctx.logRel}`),
     exit_code: code,
     streamed,
+    diagnostics: diag,
   };
 }
 

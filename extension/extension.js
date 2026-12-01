@@ -346,7 +346,10 @@ class Tracker {
     const who = this.agents.get(task) || 'Agent';
     switch (ev.kind) {
       case 'run_start':
-        this.log(who, `started ${ev.run > 1 ? `fix ${ev.run - 1}` : 'working'} on ${title} (model ${ev.model || 'default'})`);
+        this.log(who, ev.takeover_from
+          ? `took over ${title} from ${ev.takeover_from} (model ${ev.model || 'default'})`
+          : `started ${ev.run > 1 ? `fix ${ev.run - 1}` : 'working'} on ${title} (model ${ev.model || 'default'})`);
+        if (ev.takeover_from) notify('info', `${who} took over "${title}" on ${ev.model}, after ${ev.takeover_from} stopped.`);
         setBusy(`${who} is working · ${title}`);
         if (cfg().get('autoOpenConsole')) openConsole(this.root, { reveal: false });
         break;
@@ -385,7 +388,11 @@ class Tracker {
         const ch = ev.changes || {};
         const files = [...(ch.added || []), ...(ch.modified || []), ...(ch.deleted || [])].filter((f) => !f.startsWith('.bridge/'));
         this.log(who, `${ev.status === 'done' ? 'finished' : ev.status} ${task} in ${ev.duration}s · ${files.length} file(s) changed`);
-        if (ev.status === 'done') {
+        if (ev.limit && typeof ev.limit.model === 'string') {
+          setIdle(`Usage limit reached · ${title}`);
+          notify('warn', `${ev.limit.model} reached its usage limit on "${title}". Claude hands the task to another model.`, 'Open console')
+            .then((a) => a && openConsole(this.root));
+        } else if (ev.status === 'done') {
           setIdle(`Waiting for Claude's review · ${title}`);
           notify('info', `${who} finished "${title}" (${files.length} file${files.length === 1 ? '' : 's'} changed). Claude is reviewing it.`, 'Open console')
             .then((a) => a && openConsole(this.root));

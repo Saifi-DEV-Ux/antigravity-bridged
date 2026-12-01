@@ -17,9 +17,10 @@ const registry = path.join(project, '..', `agb-registry-${process.pid}.json`);
 // this temporary registry, never into the real ~/.arcwright.
 process.env.AGB_REGISTRY = registry;
 process.env.AGB_TOKEN_FILE = `${registry}.token`;
+process.env.AGB_LIMITS_FILE = `${registry}.limits`;
 
 function startServer(extraEnv = {}) {
-  const env = { ...process.env, AGB_NO_CONSOLE: '1', AGB_REGISTRY: registry, AGB_TOKEN_FILE: `${registry}.token`, ...extraEnv };
+  const env = { ...process.env, AGB_NO_CONSOLE: '1', AGB_REGISTRY: registry, AGB_TOKEN_FILE: `${registry}.token`, AGB_LIMITS_FILE: `${registry}.limits`, ...extraEnv };
   if (!live) env.AGY_PATH = path.join(__dirname, 'fake-agy.js');
   const proc = spawn(process.execPath, [server], { env, stdio: ['pipe', 'pipe', 'inherit'] });
   let buf = ''; let nextId = 1; const pending = new Map();
@@ -169,6 +170,89 @@ function pluginTests() {
 }
 
 // Providers: every provider has the full interface, and model ids route to the right one.
+// Usage limits: a model that runs out is marked and set aside, Claude is told to hand
+// the task to another model (never to do it itself), and the takeover starts fresh.
+async function limitTests() {
+  const limits = require('../server/limits');
+  const now = Date.parse('2026-12-01T10:00:00Z');
+  for (const [text, kind] of [
+    ['Error: Usage limit reached for this model', 'quota'], ['individual quota reached', 'quota'], ['status: QUOTA_EXHAUSTED', 'quota'],
+    ['RATE_LIMITED', 'rate'], ['Our servers are experiencing high traffic right now, please try again in a minute.', 'rate'],
+    ['The model server answered 429: slow down', 'rate'],
+  ]) assert.equal(limits.detect([text], now)?.kind, kind, text);
+  for (const text of ['GitHub API rate limit exceeded on repo', 'disk quota exceeded', 'Added rate limiting to the login route', 'agy exited with code 3'])
+    assert.equal(limits.detect([text], now), null, text);
+  assert.equal(limits.detect(['Quota exhausted. Resets in 2 hours'], now).until, '2026-12-01T12:00:00.000Z');
+  assert.equal(limits.detect(['RATE_LIMITED'], now).until, '2026-12-01T10:10:00.000Z');
+  assert.equal(limits.limitKey('claude-opus-5-5-high'), 'claude-opus-5-5');
+  assert.equal(limits.limitKey('ollama:qwen3.5:9b'), 'ollama:qwen3.5:9b');
+  step('usage limits: quota and rate-limit messages recognized, look-alikes ignored, levels of a model share a limit');
+
+  const bridge = require('../server/bridge');
+  const limitsFile = `${registry}.limits`;
+  fs.rmSync(limitsFile, { force: true });
+  const tasksDir = path.join(project, '.bridge', 'tasks');
+  const s = startServer({ FAKE_AGY_LIMIT_MODELS: 'claude-opus-5-5-high,claude-opus-5-5-low' });
+  try {
+    await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    let r = await s.call('arcwright_dispatch', { title: 'Big feature', agent: 'Back-end engineer', model: 'claude-opus-5-5-high', spec: 'x', wait_seconds: 30 });
+    assert.match(r.text, /Status: failed/, r.text);
+    assert.match(r.text, /claude-opus-5-5-high reached its usage limit \(quota used up\): Error: Usage limit reached/, r.text);
+    assert.match(r.text, /Usage limit: claude-opus-5-5-high stopped/, r.text);
+    assert.match(r.text, /do not do this task yourself/i, r.text);
+    assert.match(r.text, /arcwright_followup with task_id \S+, `model` set to that model/, r.text);
+    const id = r.text.match(/^Task (\S+):/)[1];
+    const saved = JSON.parse(fs.readFileSync(limitsFile, 'utf8'));
+    assert(saved['claude-opus-5-5'] && saved['claude-opus-5-5'].kind === 'quota', JSON.stringify(saved));
+    assert(Math.abs(Date.parse(saved['claude-opus-5-5'].until) - Date.now() - 2 * 3600e3) < 120e3, 'the provider\'s "try again in 2 hours" is used');
+    const ends = fs.readFileSync(path.join(project, '.bridge', 'timeline.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === 'run_end' && e.task === id);
+    assert.equal(ends[0].limit.model, 'claude-opus-5-5-high');
+    step('usage limits: the run is marked "usage limit", the model set aside, and Claude told to hand the task over');
+
+    // Another level of the same model is refused before anything is written.
+    const before = fs.readdirSync(tasksDir).length;
+    r = await s.call('arcwright_dispatch', { title: 'Retry', model: 'claude-opus-5-5-low', spec: 'x', wait_seconds: 0 });
+    assert(r.isError && /claude-opus-5-5-low reached its usage limit/.test(r.text) && /Do not do this task yourself/.test(r.text), r.text);
+    assert.equal(fs.readdirSync(tasksDir).length, before, 'a refused dispatch left no task behind');
+    r = await s.call('arcwright_models', {});
+    assert.match(r.text, /Models that reached their usage limit[\s\S]*claude-opus-5-5 \(all its levels\): quota used up/, r.text);
+    // With an allowed list, the refusal names the allowed models still available.
+    bridge.writeConfig(project, { allowed_models: ['claude-opus-5-5-high', 'fake-model'] });
+    r = await s.call('arcwright_dispatch', { title: 'Retry', model: 'claude-opus-5-5-high', spec: 'x', wait_seconds: 0 });
+    assert(r.isError && /still available: fake-model\./.test(r.text), r.text);
+    bridge.writeConfig(project, { allowed_models: ['claude-opus-5-5-high'] });
+    r = await s.call('arcwright_dispatch', { title: 'Retry', model: 'claude-opus-5-5-high', spec: 'x', wait_seconds: 0 });
+    assert(r.isError && /Every model the user allows has reached its limit: stop and ask the user/.test(r.text), r.text);
+    fs.rmSync(bridge.configFile(project));
+    step('usage limits: a limited model (any level) is refused with the models still available, or "ask the user" when none is left');
+
+    // The task is handed to another model: a fresh conversation with the whole brief.
+    r = await s.call('arcwright_followup', { task_id: id, model: 'fake-model', model_reason: 'Took over: Opus reached its limit', message: 'The previous agent stopped at its usage limit.', wait_seconds: 30 });
+    assert.match(r.text, /Status: awaiting_review/, r.text);
+    assert.match(r.text, /took over from claude-opus-5-5-high in a fresh conversation/, r.text);
+    const meta = JSON.parse(fs.readFileSync(path.join(tasksDir, `${id}.json`), 'utf8'));
+    const run2 = meta.runs[1];
+    assert.equal(run2.takeover_from, 'claude-opus-5-5-high');
+    assert.equal(run2.conversation_id, undefined, 'a takeover does not continue the stopped conversation');
+    assert.match(run2.prompt, /You are the Back-end engineer[\s\S]*taking over[\s\S]*reached a usage limit[\s\S]*tasks\/\S+\.md[\s\S]*followup-2\.md/);
+    step('usage limits: arcwright_followup with another model takes the task over in a fresh conversation');
+
+    // When the user says the limit has reset, the model can be used again.
+    r = await s.call('arcwright_dispatch', { title: 'Reset', model: 'claude-opus-5-5-high', spec: 'x', ignore_limit: true, wait_seconds: 30 });
+    assert(!r.isError && /Status: failed/.test(r.text), r.text);
+  } finally { s.proc.kill(); }
+  // A successful run clears the model's limit.
+  const s2 = startServer();
+  try {
+    await s2.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    let r = await s2.call('arcwright_dispatch', { title: 'Back again', model: 'claude-opus-5-5-high', spec: 'x', ignore_limit: true, wait_seconds: 30 });
+    assert.match(r.text, /Status: awaiting_review/, r.text);
+    r = await s2.call('arcwright_models', {});
+    assert.doesNotMatch(r.text, /reached their usage limit/, r.text);
+    step('usage limits: ignore_limit retries a model, and a successful run clears its limit');
+  } finally { s2.proc.kill(); }
+}
+
 function providerTests() {
   const providers = require('../server/providers');
   for (const p of providers.all()) {
@@ -531,6 +615,8 @@ function benchTests() {
       step('failed run is reported with a pointer to the log');
     } finally { s3.proc.kill(); }
 
+    await limitTests();
+
     // Project opened through a link (like macOS /var -> /private/var) while the agent
     // reports real paths: its files must still be credited to it.
     const realDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-real-'));
@@ -582,5 +668,6 @@ function benchTests() {
   fs.rmSync(project, { recursive: true, force: true });
   fs.rmSync(registry, { force: true });
   fs.rmSync(`${registry}.token`, { force: true });
+  fs.rmSync(`${registry}.limits`, { force: true });
   console.log(`\nAll ${live ? 'live ' : ''}tests passed.`);
 })().catch((e) => { console.error('\nTEST FAILED:', e.message); console.error(`Project left at ${project}`); process.exit(1); });

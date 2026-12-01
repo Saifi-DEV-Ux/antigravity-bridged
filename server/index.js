@@ -78,6 +78,7 @@ const runProps = {
   mode: { type: 'string', enum: ['accept-edits', 'auto', 'plan'], description: 'Execution mode: accept-edits (edit files, the default), auto, or plan (read-only).' },
   skip_permissions: { type: 'boolean', description: 'Let the agent run terminal commands without asking (Antigravity agents: every tool request is approved). Only when the user allowed it.' },
   timeout_minutes: { type: 'number', description: 'Hard time limit for the run (1-240 minutes, default 30).' },
+  ignore_limit: { type: 'boolean', description: 'Use a model even though it reached its usage limit earlier. Only when the user says its limit has reset.' },
   wait_seconds: { type: 'number', description: `How long this call blocks waiting for the result (0-${MAX_WAIT}, default ${DEFAULT_WAIT}). If it is still running afterwards, call arcwright_wait.` },
 };
 
@@ -99,7 +100,7 @@ const TOOLS = [
   },
   {
     name: 'arcwright_followup',
-    description: 'Send review feedback or corrections on an existing task. Continues the same agent conversation so it keeps its context.',
+    description: 'Send review feedback or corrections on an existing task. Continues the same agent conversation so it keeps its context. With `model` set to another model, it also hands the task to that model: after a usage limit, or when moving between Antigravity and a local model, the new agent starts a fresh conversation, gets the whole brief and builds on what is already done.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -197,6 +198,7 @@ function formatTask(view) {
   const lr = view.last_run;
   const lastRun = view.runs[view.runs.length - 1];
   if (lastRun) lines.push(`Agent: ${view.agent ? `${oneLine(view.agent, 40)}, ` : ''}model ${oneLine(lastRun.model, 120)}, mode ${oneLine(lastRun.mode, 20)}${lastRun.model_reason ? ` (why: ${oneLine(lastRun.model_reason, 200)})` : ''}`);
+  if (lastRun && lastRun.takeover_from) lines.push(`This agent took over from ${oneLine(lastRun.takeover_from, 120)} in a fresh conversation.`);
   if (lr && view.status !== 'running') {
     if (lr.error) lines.push(`Error: ${oneLine(lr.error, 400)}`);
     if (lr.changes) {
@@ -226,6 +228,27 @@ function formatTask(view) {
   }
   if (view.status === 'awaiting_review') {
     lines.push('', 'Next: review the changed files yourself (read them, run the checks), then call arcwright_review, and arcwright_followup if changes are needed.');
+  }
+  if (view.status !== 'running' && lastRun && lastRun.limit) lines.push('', limitAdvice(view, lastRun));
+  return lines.join('\n');
+}
+
+// What Claude must do when the agent's model reached a usage limit: hand the task to
+// another model at once, tell the user, and never write the code itself.
+function limitAdvice(view, run) {
+  const lim = run.limit;
+  const back = Date.parse(lim.until) ? new Date(lim.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'later';
+  const cfg = bridge.readConfig(view.project_dir);
+  const others = bridge.availableAllowed(cfg);
+  const pick = others === null ? 'another model from arcwright_models'
+    : others.length ? `another model the user allows (still available: ${others.join(', ')})` : null;
+  const lines = [`Usage limit: ${oneLine(run.model, 120)} stopped because it reached its usage limit (${lim.kind === 'quota' ? 'quota used up' : 'rate limited'}); it is set aside until about ${back}.`];
+  if (cfg.model) {
+    lines.push('The user set this model for every agent in the console, so you cannot switch: tell the user, and ask whether to wait or to pick another model in the console. Do not do the task yourself.');
+  } else if (pick) {
+    lines.push(`Next: do not do this task yourself. Hand it to ${pick} now: call arcwright_followup with task_id ${view.task_id}, \`model\` set to that model, a \`model_reason\`, and a short message saying the previous agent stopped at its usage limit. The new agent starts a fresh conversation, checks what is already done and finishes the spec. Then tell the user which model took over and why.`);
+  } else {
+    lines.push('Every model the user allows has reached its limit: stop and ask the user whether to wait or to allow other models in the console. Do not do the task yourself.');
   }
   return lines.join('\n');
 }
@@ -284,11 +307,14 @@ async function callTool(name, args = {}) {
       const text = await bridge.listModels();
       const dir = args.project_dir ? bridge.resolveProject(args.project_dir) : null;
       const cfg = dir ? bridge.readConfig(dir) : {};
-      if (cfg.model) return `${text}\n\nThe user set every agent in this project to ${cfg.model} in the console; your model choice is overridden.`;
-      if (Array.isArray(cfg.allowed_models) && cfg.allowed_models.length) {
-        return `${text}\n\nThe user allows only these models in this project; choose among them: ${cfg.allowed_models.join(', ')}`;
+      const parts = [text];
+      if (cfg.model) parts.push(`The user set every agent in this project to ${cfg.model} in the console; your model choice is overridden.`);
+      else if (Array.isArray(cfg.allowed_models) && cfg.allowed_models.length) {
+        parts.push(`The user allows only these models in this project; choose among them: ${cfg.allowed_models.join(', ')}`);
       }
-      return text;
+      const lim = bridge.limitsText(cfg.model ? {} : cfg);
+      if (lim) parts.push(lim);
+      return parts.join('\n\n');
     }
     default:
       throw new Error(`Unknown tool: ${name}`);

@@ -369,6 +369,7 @@
   .field .allowed input[type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; padding: 0; border-radius: 3px; accent-color: var(--agy); cursor: pointer; }
   .allowed .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .allowed .sz { flex: none; color: var(--text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .allowed .lim { flex: none; color: var(--warn); font-size: 11.5px; font-variant-numeric: tabular-nums; }
   .allowed .none { margin: 0; padding: 10px; color: var(--text-3); font-size: 12.5px; }
   .allowed [hidden] { display: none; }
   #allowed-box[disabled] .picker { opacity: .5; }
@@ -779,6 +780,11 @@
     const m = /^([a-z][a-z0-9-]*):/.exec(model || "");
     return (m && LOCAL_SERVERS[m[1]]) || "Antigravity";
   }
+  // A usage limit in words: what ran out, and when the model should be back.
+  function limitText(l) {
+    const back = Date.parse(l.until) ? new Date(l.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
+    return `${l.kind === "quota" ? "quota used up" : "rate limited"}${back ? `, back around ${back}` : ""}`;
+  }
   const runModels = new Map();
   function track(ev) {
     if (ev.actor !== "antigravity") return;
@@ -980,7 +986,7 @@
       box.textContent = "";
       const add = (label, which) => { const b = el("button", "btn", label); b.type = "button"; b.dataset.key = which; b.addEventListener("click", () => openDoc(t.id, which, label)); box.append(b); };
       add("Spec", "spec");
-      for (const r of t.runs) if (r.kind === "followup") add(`Fix ${r.n - 1}`, `followup-${r.n}`);
+      for (const r of t.runs) if (r.kind === "followup") add(r.takeover_from ? "Takeover" : `Fix ${r.n - 1}`, `followup-${r.n}`);
       if (t.has_report) add("Report", "report");
     });
   }
@@ -1010,7 +1016,10 @@
   };
   async function loadModels() {
     try {
-      const { models } = await api("/api/models");
+      const { models, limits = [] } = await api("/api/models");
+      // Same key as the server: an Antigravity model's levels share one limit.
+      const limitKey = (id) => (/^[a-z][a-z0-9-]*:/.test(id) ? id : id.replace(/-(?:low|medium|high|xhigh|max|thinking|fast)$/i, ""));
+      const limitOf = (id) => limits.find((l) => l.key === limitKey(id) && Date.parse(l.until) > Date.now());
       const sel = $("cfg-model");
       const box = $("cfg-allowed");
       const local = (m) => { const p = /^([a-z][a-z0-9-]*):/.exec(m.id); return p && LOCAL_SERVERS[p[1]] ? `Local: ${LOCAL_SERVERS[p[1]]}` : null; };
@@ -1036,6 +1045,12 @@
           lab.dataset.q = `${text} ${m.id}`.toLowerCase();
           lab.append(cb, el("span", "nm", text));
           if (size) lab.append(el("span", "sz", size));
+          const lim = limitOf(m.id);
+          if (lim) {
+            const back = new Date(lim.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            lab.append(el("span", "lim", `Limit, back ${back}`));
+            lab.title = `${m.id}: reached its usage limit (${limitText(lim)}). Claude uses other models until then.`;
+          }
           box.append(lab);
         }
       }
@@ -1223,7 +1238,7 @@
     const key = `${ev.task}#${ev.run}`;
     let r = state.runs.get(key);
     if (!r) {
-      const { b, h } = block("agy", ev.run > 1 ? `Fix ${ev.run - 1}` : "Build", taskMeta(ev.task), ev.ts);
+      const { b, h } = block("agy", ev.takeover_from ? "Takeover" : ev.run > 1 ? `Fix ${ev.run - 1}` : "Build", taskMeta(ev.task), ev.ts);
       const timer = h.querySelector(".r");
       const log = el("div", "log"); b.append(log);
       r = { b, h, log, timer, start: new Date(ev.ts), tokens: 0 };
@@ -1282,6 +1297,10 @@
         const tag = r.h.querySelector(".who");
         if (tag && tag.textContent !== who) { tag.textContent = who; r.b.setAttribute("aria-label", r.b.getAttribute("aria-label").replace(/^Antigravity/, who)); }
         if (ev.model_reason && !r.b.querySelector(".why")) r.h.after(el("p", "why", `Why this model: ${ev.model_reason}`));
+        if (ev.takeover_from && !r.b.querySelector(".takeover")) {
+          const w = r.b.querySelector(".why") || r.h;
+          w.after(el("p", "why takeover", `Took over from ${ev.takeover_from} in a fresh conversation, building on what was already done.`));
+        }
         return;
       }
       case "tool": {
@@ -1354,11 +1373,12 @@
       case "run_end": {
         delete r.timer.dataset.since;
         r.timer.textContent = clock(ev.ts);
-        if (ev.status !== "done" && ev.error) r.b.append(el("div", "notice bad", ev.error));
+        if (ev.limit) r.b.append(el("div", "notice warn", `${ev.limit.model} reached its usage limit (${limitText(ev.limit)}). Claude hands the task to another model.`));
+        else if (ev.status !== "done" && ev.error) r.b.append(el("div", "notice bad", ev.error));
         const f = el("div", "bf");
         const ok = ev.status === "done";
         const res = el("span", `res ${ok ? "done" : ev.status}`);
-        res.append(icon(ok ? "check" : "xCircle"), document.createTextNode(ok ? `Finished in ${dur(ev.duration)}` : `${statusText(ev.status)} after ${dur(ev.duration)}`));
+        res.append(icon(ok ? "check" : "xCircle"), document.createTextNode(ok ? `Finished in ${dur(ev.duration)}` : ev.limit ? `Usage limit reached after ${dur(ev.duration)}` : `${statusText(ev.status)} after ${dur(ev.duration)}`));
         f.append(res);
         if (r.tokens) f.append(el("span", null, `${tok(r.tokens)} tokens`));
         const ch = ev.changes || {};
@@ -2157,10 +2177,10 @@
     if (ev.actor !== "antigravity") return;
     switch (ev.kind) {
       case "run_start":
-        a.state = "busy"; a.caption = ev.run > 1 ? `Starting fix ${ev.run - 1}` : "Starting"; a.badge = null;
+        a.state = "busy"; a.caption = ev.takeover_from ? "Taking over" : ev.run > 1 ? `Starting fix ${ev.run - 1}` : "Starting"; a.badge = null;
         a.since = ev.ts; a.ended = null; a.model = ev.model || a.model;
-        if (viz.claude.state !== "think") viz.claude = { state: "", caption: "Waiting for results", badge: null };
-        vizTick(ev, "agy", `${ev.run > 1 ? `started fix ${ev.run - 1}` : "started"} on ${modelName(ev.model)}`, a.name);
+        if (viz.claude.state !== "think" || ev.takeover_from) viz.claude = { state: "", caption: "Waiting for results", badge: null };
+        vizTick(ev, "agy", ev.takeover_from ? `took over from ${modelName(ev.takeover_from)} on ${modelName(ev.model)}` : `${ev.run > 1 ? `started fix ${ev.run - 1}` : "started"} on ${modelName(ev.model)}`, a.name);
         break;
       case "thinking":
         if (a.state === "busy") a.caption = `Thought for ${dur(ev.duration)}`;
@@ -2195,10 +2215,10 @@
         const ok = ev.status === "done";
         const ch = ev.changes || {};
         const n = [...(ch.added || []), ...(ch.modified || []), ...(ch.deleted || [])].filter((x) => !internal(x)).length;
-        a.state = ok ? "done" : "warn"; a.caption = ok ? `Finished, ${plural(n, "file")} changed` : statusText(ev.status);
+        a.state = ok ? "done" : "warn"; a.caption = ok ? `Finished, ${plural(n, "file")} changed` : ev.limit ? "Usage limit reached" : statusText(ev.status);
         a.ended = ev.ts; a.badge = ok ? null : "warn";
-        viz.claude = { state: "think", caption: `Reviewing the ${a.name}`, badge: null };
-        vizTick(ev, "agy", ok ? `finished in ${dur(ev.duration)}, ${plural(n, "file")} changed` : statusText(ev.status).toLowerCase(), a.name);
+        viz.claude = ev.limit ? { state: "think", caption: "Choosing another model", badge: null } : { state: "think", caption: `Reviewing the ${a.name}`, badge: null };
+        vizTick(ev, "agy", ok ? `finished in ${dur(ev.duration)}, ${plural(n, "file")} changed` : ev.limit ? `reached the usage limit of ${modelName(ev.limit.model)}` : statusText(ev.status).toLowerCase(), a.name);
         if (go) vizSend(`c:${a.task}`, a.chanD, COLORS.agy, "Result", true);
         break;
       }
