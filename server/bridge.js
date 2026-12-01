@@ -1064,6 +1064,14 @@ function cancel(projectDir, taskId, by = 'claude') {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
     else { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
   }
+  // A signal takes a moment to end a process (on Windows taskkill waits for it): give the
+  // worker up to 5 s to exit, or to record the cancellation itself.
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (const end = Date.now() + 5000; Date.now() < end;) {
+    const now = readJson(p.meta);
+    if (!now || now.status !== 'running' || !isAlive(now.worker_pid)) break;
+    Atomics.wait(wait, 0, 0, 100);
+  }
   // If the worker was killed before it could record the result, record it here.
   const m = readJson(p.meta);
   if (m.status === 'running' && !isAlive(m.worker_pid)) {

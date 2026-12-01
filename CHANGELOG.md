@@ -22,7 +22,8 @@ Automatic checks, diffs and rollback, a track record for every model, and fixes 
 - **Commands without secrets**: commands run by local agents (and checks) get an environment without variables that look like tokens, keys or passwords, or the usual cloud and API credentials, and a timeout or a stop now ends every process they started, not just the shell (`server/shell.js`).
 - **Local agents stop at their time limit** even in the middle of a model request or a command; before, the limit was only checked between steps.
 - **No duplicate task numbers**: a task number is claimed with an exclusive create, so two Claude sessions dispatching at once never collide.
-- **Cancel** no longer edits the task file while its worker runs; it leaves a signal file the worker reads.
+- **Cancel** no longer edits the task file while its worker runs; it leaves a signal file the worker reads. On macOS and Linux, a cancelled task could stay "running" for good (the worker had not exited yet when cancel checked); cancel now waits up to 5 s for it.
+- Test failures on GitHub Actions also show as annotations on the pull request.
 - **No false usage limits**: only the provider's own messages are scanned, never the agent's reply, so an agent working on rate limiting does not bench its model.
 - **Bounded timeline**: past 50 MB (`AGB_TIMELINE_MAX_BYTES`) a project's live timeline starts over and keeps the previous one; the console reads only its latest 4 MB when it connects.
 - **Checkpoints and real diffs**: in a git project, the files are saved before and after every run as private commits (`refs/arcwright/<task>/run<N>-before|after`), with a separate index so the user's index, branch and working tree are untouched. Results show lines added and removed per file and give Claude the `git diff` range; the console shows the totals on each task. `AGB_NO_CHECKPOINTS=1` turns them off.
