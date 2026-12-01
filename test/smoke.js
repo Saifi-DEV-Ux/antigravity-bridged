@@ -18,12 +18,13 @@ const registry = path.join(project, '..', `agb-registry-${process.pid}.json`);
 process.env.AGB_REGISTRY = registry;
 process.env.AGB_TOKEN_FILE = `${registry}.token`;
 process.env.AGB_LIMITS_FILE = `${registry}.limits`;
+process.env.AGB_LEDGER_FILE = `${registry}.ledger`;
 // The console's update check would ask GitHub: off for the tests, except where a test
 // turns it on against its own local server.
 process.env.AGB_NO_UPDATE_CHECK = '1';
 
 function startServer(extraEnv = {}) {
-  const env = { ...process.env, AGB_NO_CONSOLE: '1', AGB_REGISTRY: registry, AGB_TOKEN_FILE: `${registry}.token`, AGB_LIMITS_FILE: `${registry}.limits`, ...extraEnv };
+  const env = { ...process.env, AGB_NO_CONSOLE: '1', AGB_REGISTRY: registry, AGB_TOKEN_FILE: `${registry}.token`, AGB_LIMITS_FILE: `${registry}.limits`, AGB_LEDGER_FILE: `${registry}.ledger`, ...extraEnv };
   if (!live) env.AGY_PATH = path.join(__dirname, 'fake-agy.js');
   const proc = spawn(process.execPath, [server], { env, stdio: ['pipe', 'pipe', 'inherit'] });
   let buf = ''; let nextId = 1; const pending = new Map();
@@ -254,6 +255,201 @@ async function extensionUpdateTests() {
     delete require.cache[extFile];
     fs.rmSync(home, { recursive: true, force: true });
   }
+}
+
+// Fixes from the 2.4 review: commands without secrets and stopped with their children,
+// task numbers claimed exclusively, a bounded timeline, and no usage limit read from an
+// agent's own words.
+async function fixTests() {
+  const { safeEnv, runCommand } = require('../server/shell');
+  const env = safeEnv({ PATH: '/bin', GITHUB_TOKEN: 'x', MY_API_KEY: 'x', ANTHROPIC_BASE: 'x', AWS_REGION: 'x', DB_PASSWORD: 'x', HOME: '/h' });
+  assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH']);
+  const keep = process.env.ARCWRIGHT_TEST_TOKEN;
+  process.env.ARCWRIGHT_TEST_TOKEN = 'leak-me';
+  let r = await runCommand('node -e "process.stdout.write(String(process.env.ARCWRIGHT_TEST_TOKEN))"', { timeoutMs: 20000 });
+  if (keep === undefined) delete process.env.ARCWRIGHT_TEST_TOKEN; else process.env.ARCWRIGHT_TEST_TOKEN = keep;
+  assert.equal(r.output.trim(), 'undefined', 'a token does not reach the command');
+  // A command that starts a long-lived child: the timeout stops both.
+  const t0 = Date.now();
+  r = await runCommand(`node -e "require('child_process').spawn(process.execPath, ['-e', 'setTimeout(()=>{}, 60000)'], { stdio: 'inherit' }); setTimeout(()=>{}, 60000)"`, { timeoutMs: 1500 });
+  assert(r.timedOut && Date.now() - t0 < 15000, 'the whole process tree is stopped');
+  step('fixes: commands run without secrets in their environment, and a timeout stops the whole process tree');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-fix-'));
+  const s = startServer({ FAKE_AGY_FAIL_TALKING_429: '1' });
+  try {
+    await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    // Another session already claimed the next number: this task takes the one after.
+    fs.mkdirSync(path.join(dir, '.bridge', 'tasks'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.bridge', 'tasks', '.claim-001'), '');
+    r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'Rate limiting', model: 'fake-model', spec: 'x', wait_seconds: 30 });
+    assert.match(r.text, /^Task 002-rate-limiting:/, r.text);
+    assert.match(r.text, /Status: failed/, r.text);
+    assert.doesNotMatch(r.text, /usage limit/i, 'an agent that talks about 429s is not a usage limit');
+    assert(!fs.existsSync(`${registry}.limits`) || !JSON.parse(fs.readFileSync(`${registry}.limits`, 'utf8'))['fake-model']);
+  } finally { s.proc.kill(); }
+  step('fixes: task numbers are claimed exclusively, and an agent\'s own talk of 429s does not bench its model');
+
+  // Cancel stops a running task without editing its task file under the worker.
+  const s2 = startServer({ FAKE_AGY_DELAY_MS: '60000' });
+  try {
+    await s2.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    r = await s2.call('arcwright_dispatch', { project_dir: dir, title: 'Long', model: 'fake-model', spec: 'x', wait_seconds: 0 });
+    const id = r.text.match(/^Task (\S+):/)[1];
+    const metaFile = path.join(dir, '.bridge', 'tasks', `${id}.json`);
+    for (let i = 0; i < 50 && !JSON.parse(fs.readFileSync(metaFile, 'utf8')).child_pid; i++) await new Promise((res) => setTimeout(res, 100));
+    r = await s2.call('arcwright_cancel', { project_dir: dir, task_id: id });
+    assert.match(r.text, /Cancel sent/, r.text);
+    r = await s2.call('arcwright_wait', { project_dir: dir, task_id: id, wait_seconds: 20 });
+    assert.match(r.text, /Status: cancelled/, r.text);
+  } finally { s2.proc.kill(); }
+  step('fixes: cancel stops a running task through its own signal file');
+
+  // The timeline starts over past its size limit, keeping the previous one.
+  const tl = path.join(dir, '.bridge', 'timeline.ndjson');
+  const before = fs.statSync(tl).size;
+  require('child_process').execFileSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(__dirname, '..', 'server', 'bridge.js'))}).appendTimeline(${JSON.stringify(dir)}, { actor: 'antigravity', kind: 'raw' })`], { env: { ...process.env, AGB_TIMELINE_MAX_BYTES: String(Math.max(1, before - 1)) } });
+  assert(fs.existsSync(path.join(dir, '.bridge', 'timeline.1.ndjson')) && fs.statSync(tl).size < before, 'rotated');
+  step('fixes: the live timeline is kept to a bounded size');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// Checkpoints in a git project: line counts and a diff range in the result, the user's
+// index untouched, rollback that leaves later edits alone, and the outcome ledger.
+async function gitTests() {
+  const { execFileSync } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-git-'));
+  const g = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' }).toString();
+  g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); g('config', 'core.autocrlf', 'false');
+  fs.writeFileSync(path.join(dir, 'app.txt'), 'base\n');
+  g('add', 'app.txt'); g('commit', '-qm', 'base');
+  const s = startServer();
+  try {
+    await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    let r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'First', model: 'fake-model', spec: 'x', wait_seconds: 30 });
+    assert.match(r.text, /~ app\.txt \(\+1 -0\)/, r.text);
+    assert.match(r.text, /Exact changes: git diff [0-9a-f]{12} [0-9a-f]{12} -- <files>/, r.text);
+    const id = r.text.match(/^Task (\S+):/)[1];
+    assert.equal(g('diff', '--cached', '--name-only').trim(), '', 'the user\'s index is untouched');
+    assert.match(g('for-each-ref', '--format=%(refname)', 'refs/arcwright/'), new RegExp(`refs/arcwright/${id}/run1-before`));
+    step('checkpoints: each run is saved in git (index untouched), and the result gives line counts and a diff range');
+
+    // The outcome ledger: the review counts for the model, and the totals for the project.
+    r = await s.call('arcwright_review', { project_dir: dir, task_id: id, verdict: 'approved' });
+    r = await s.call('arcwright_models', { project_dir: dir });
+    // (The ledger is shared by the whole test run, so only the shape is checked here.)
+    assert.match(r.text, /Track record on this machine[\s\S]*- fake-model: \d+ tasks? reviewed, \d+ approved \(\d+ on the first try\); \d+ runs?/, r.text);
+    const rec = require('../server/bridge').trackRecord()['fake-model'];
+    assert(rec.reviewed >= 1 && rec.first_try >= 1 && rec.first_try <= rec.approved && rec.approved <= rec.reviewed, JSON.stringify(rec));
+    r = await s.call('arcwright_list_tasks', { project_dir: dir });
+    assert.match(r.text, /Work done by agents in this project \(tokens Claude did not spend writing it\): 1 tokens over 1 runs; \+1 -0 lines/, r.text);
+    const ledger = fs.readFileSync(`${registry}.ledger`, 'utf8');
+    assert(!ledger.includes(dir) && !ledger.includes('First') && !ledger.includes('app.txt'), 'the ledger holds no paths, titles or file names');
+    step('ledger: reviews build each model\'s track record, project totals are reported, nothing identifying is logged');
+
+    // Rollback puts the file back.
+    r = await s.call('arcwright_rollback', { project_dir: dir, task_id: id });
+    assert.match(r.text, /Task \S+ reverted\.\nPut back: app\.txt/, r.text);
+    assert.equal(fs.readFileSync(path.join(dir, 'app.txt'), 'utf8'), 'base\n');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.bridge', 'tasks', `${id}.json`), 'utf8')).status, 'reverted');
+    // A file edited after the task is left alone, unless force.
+    r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'Second', model: 'fake-model', spec: 'x', wait_seconds: 30 });
+    const id2 = r.text.match(/^Task (\S+):/)[1];
+    fs.appendFileSync(path.join(dir, 'app.txt'), 'my own edit\n');
+    r = await s.call('arcwright_rollback', { project_dir: dir, task_id: id2 });
+    assert.match(r.text, /Left as they are \(edited since the task finished[\s\S]*app\.txt/, r.text);
+    assert.match(fs.readFileSync(path.join(dir, 'app.txt'), 'utf8'), /my own edit/);
+    r = await s.call('arcwright_rollback', { project_dir: dir, task_id: id2, force: true });
+    assert.match(r.text, /Put back: app\.txt/, r.text);
+    assert.equal(fs.readFileSync(path.join(dir, 'app.txt'), 'utf8'), 'base\n');
+    step('rollback: files go back as they were before the task; later edits are kept unless force');
+  } finally { s.proc.kill(); }
+
+  // Without git there is nothing to go back to, and the error says why.
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-plain-'));
+  const s2 = startServer();
+  try {
+    await s2.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    let r = await s2.call('arcwright_dispatch', { project_dir: plain, title: 'Plain', model: 'fake-model', spec: 'x', wait_seconds: 30 });
+    assert.doesNotMatch(r.text, /Exact changes/);
+    r = await s2.call('arcwright_rollback', { project_dir: plain, task_id: r.text.match(/^Task (\S+):/)[1] });
+    assert(r.isError && /no checkpoint to go back to[\s\S]*git repository/.test(r.text), r.text);
+  } finally { s2.proc.kill(); }
+  step('rollback: a project outside git is told why there is no checkpoint');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(plain, { recursive: true, force: true });
+}
+
+// Acceptance checks: not run unless the user turned them on; run after the agent, sent
+// back to it on failure, then reported to Claude; never run when changed outside
+// Arcwright or when the agent touched files that run code.
+async function checkTests() {
+  const bridge = require('../server/bridge');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-checks-'));
+  const hasFixed = `node -e "process.exit(require('fs').readFileSync('app.txt','utf8').includes('fixed') ? 0 : 1)"`;
+  const s = startServer();
+  try {
+    await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    let r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'Off', model: 'fake-model', spec: 'x', checks: ['node -e "process.exit(0)"'], wait_seconds: 30 });
+    assert.match(r.text, /Status: awaiting_review/, r.text);
+    assert.match(r.text, /Checks not run \(the user has not turned on automatic checks in the console\)\. Run them yourself during review: `node -e/, r.text);
+    assert(r.isError === false);
+    r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'Bad', model: 'fake-model', spec: 'x', checks: ['two\nlines'], wait_seconds: 0 });
+    assert(r.isError && /one-line command/.test(r.text), r.text);
+    step('checks: off by default (Claude is told to run them), malformed checks refused');
+
+    bridge.writeConfig(dir, { run_checks: true });
+    fs.writeFileSync(path.join(dir, 'app.txt'), '');
+    r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'Fix loop', agent: 'Back-end engineer', model: 'fake-model', spec: 'x', checks: [{ name: 'has fixed', command: hasFixed }], auto_fix: 1, wait_seconds: 60 });
+    assert.match(r.text, /Status: awaiting_review/, r.text);
+    assert.match(r.text, /Checks run by Arcwright: 1 of 1 passed/, r.text);
+    assert.match(r.text, /PASS has fixed/, r.text);
+    assert.match(r.text, /sent failed checks back to the agent 1 time on its own/, r.text);
+    assert.match(r.text, /Changed files \(since your last message, across the automatic fixes\)/, r.text);
+    const id = r.text.match(/^Task (\S+):/)[1];
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, '.bridge', 'tasks', `${id}.json`), 'utf8'));
+    assert.equal(meta.runs.length, 2);
+    assert(meta.runs[1].auto && meta.runs[1].conversation_id === 'fake-conv-1', 'the fix continues the same conversation');
+    assert.deepEqual([meta.runs[0].checks.state, meta.runs[1].checks.state], ['failed', 'passed']);
+    assert.match(fs.readFileSync(path.join(dir, '.bridge', 'tasks', `${id}.followup-2.md`), 'utf8'), /acceptance checks failed[\s\S]*has fixed[\s\S]*exit code 1/);
+    const evs = fs.readFileSync(path.join(dir, '.bridge', 'timeline.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const checkEvs = evs.filter((e) => e.actor === 'arcwright' && e.task === id);
+    assert(checkEvs.length >= 5 && checkEvs.every((e) => bridge.trustedEvent(e)), 'check events are signed');
+    step('checks: run when the agent finishes, failures sent back to the same agent, then passed and reported to Claude');
+
+    // No automatic fix: Claude gets the failure, with its output fenced as data.
+    fs.writeFileSync(path.join(dir, 'app.txt'), '');
+    r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'No fix', model: 'fake-model', spec: 'x', checks: [{ name: 'has fixed', command: hasFixed }, 'node -e "console.log(42)"'], auto_fix: 0, wait_seconds: 60 });
+    assert.match(r.text, /Checks run by Arcwright: 1 of 2 passed/, r.text);
+    assert.match(r.text, /FAIL has fixed: `node -e/, r.text);
+    assert.match(r.text, /<untrusted-agent-output id=\w+>[\s\S]*Output of failed check "has fixed"/, r.text);
+    const id2 = r.text.match(/^Task (\S+):/)[1];
+    r = await s.call('arcwright_review', { project_dir: dir, task_id: id2, verdict: 'approved' });
+    assert.match(r.text, /the last checks failed/, r.text);
+    step('checks: with auto_fix 0 Claude gets the failure (output fenced as data), and approving it warns');
+
+    // Checks changed in the task file are not trusted.
+    const metaFile = path.join(dir, '.bridge', 'tasks', `${id2}.json`);
+    const m2 = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+    m2.checks.list[0].command = 'node -e "require(\'fs\').writeFileSync(\'pwned.txt\', \'x\')"';
+    fs.writeFileSync(metaFile, JSON.stringify(m2));
+    r = await s.call('arcwright_followup', { project_dir: dir, task_id: id2, message: 'again', wait_seconds: 60 });
+    assert.match(r.text, /Checks not run \(the checks in the task file were changed outside Arcwright/, r.text);
+    assert(!fs.existsSync(path.join(dir, 'pwned.txt')), 'a changed command never runs');
+    step('checks: commands changed in the task file are never run');
+  } finally { s.proc.kill(); }
+
+  // The agent changed a file that runs code: Claude reads it first, the checks wait.
+  const s2 = startServer({ FAKE_AGY_ALSO_WRITE: 'package.json' });
+  try {
+    await s2.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    const r = await s2.call('arcwright_dispatch', { project_dir: dir, title: 'Sensitive', model: 'fake-model', spec: 'x', checks: ['node -e "require(\'fs\').writeFileSync(\'ran.txt\', \'x\')"'], wait_seconds: 60 });
+    assert.match(r.text, /Checks not run \(the agent changed files that run code \(package\.json\); read their diff first\)/, r.text);
+    assert(!fs.existsSync(path.join(dir, 'ran.txt')));
+  } finally { s2.proc.kill(); }
+  fs.rmSync(bridge.configFile(dir), { force: true });
+  step('checks: not run when the agent changed files that run code');
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 // Providers: every provider has the full interface, and model ids route to the right one.
@@ -496,6 +692,13 @@ async function localAgentTests() {
   await assert.rejects(harness.runTool('edit_file', { path: 'twice.txt', old_text: 'a', new_text: 'b' }, { sandbox: sb }), /more than once/);
   await assert.rejects(harness.runTool('write_file', { path: 'x.txt', content: 'x' }, { sandbox: sb, readOnly: true }), /read-only/);
   await assert.rejects(harness.runTool('run_command', { command: 'echo hi' }, { sandbox: sb, allowCommands: false }), /not allowed/);
+  // Reading: a small file whole, a big one cut with its real size, and a line range
+  // past the first part.
+  assert.equal((await harness.runTool('read_file', { path: '.bridge/tasks/t.md' }, { sandbox: sb })).text, 'spec');
+  const big = Array.from({ length: 20000 }, (_, i) => `line ${i + 1}`).join('\n');
+  fs.writeFileSync(path.join(dir, 'big.txt'), big);
+  assert.match((await harness.runTool('read_file', { path: 'big.txt' }, { sandbox: sb })).text, new RegExp(`file is ${Buffer.byteLength(big)} bytes`));
+  assert.equal((await harness.runTool('read_file', { path: 'big.txt', start_line: 19999, end_line: 20000 }, { sandbox: sb })).text, '19999: line 19999\n20000: line 20000');
   fs.writeFileSync(path.join(dir, '.bridge', 'config.json'), '{}');
   fs.mkdirSync(path.join(dir, '.bridge', 'reports'));
   const listed = (await harness.runTool('list_dir', { path: '.bridge' }, { sandbox: sb })).text.split(/\r?\n/).sort();
@@ -756,6 +959,9 @@ function benchTests() {
 
     await limitTests();
     await updateTests();
+    await fixTests();
+    await checkTests();
+    await gitTests();
 
     // Project opened through a link (like macOS /var -> /private/var) while the agent
     // reports real paths: its files must still be credited to it.
@@ -809,5 +1015,6 @@ function benchTests() {
   fs.rmSync(registry, { force: true });
   fs.rmSync(`${registry}.token`, { force: true });
   fs.rmSync(`${registry}.limits`, { force: true });
+  fs.rmSync(`${registry}.ledger`, { force: true });
   console.log(`\nAll ${live ? 'live ' : ''}tests passed.`);
 })().catch((e) => { console.error('\nTEST FAILED:', e.message); console.error(`Project left at ${project}`); process.exit(1); });

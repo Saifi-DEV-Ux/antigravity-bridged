@@ -22,6 +22,7 @@ const UI_FILE = path.join(__dirname, 'console.html');
 const MAX_FILE_BYTES = 400 * 1024;
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_STREAMS = 32;
+const MAX_HISTORY_BYTES = Number(process.env.AGB_CONSOLE_HISTORY_BYTES) || 4 * 1024 * 1024;
 let streams = 0;
 // The page's inline scripts are allowed by hash, so no injected script could run.
 const UI_HTML = fs.readFileSync(UI_FILE);
@@ -102,6 +103,11 @@ function projectState(projectDir) {
         changes: r.changes, error: r.error,
         takeover_from: typeof r.takeover_from === 'string' ? r.takeover_from : undefined,
         limit: r.limit && typeof r.limit.model === 'string' ? { model: r.limit.model, kind: r.limit.kind === 'quota' ? 'quota' : 'rate', until: String(r.limit.until || '') } : undefined,
+        auto: r.auto === true || undefined,
+        has_checkpoint: Boolean(r.checkpoint && r.checkpoint.before),
+        lines_added: Number.isInteger(r.lines_added) ? r.lines_added : undefined,
+        lines_removed: Number.isInteger(r.lines_removed) ? r.lines_removed : undefined,
+        tokens: Number.isFinite(r.tokens) ? r.tokens : undefined,
       })),
       notes: m.notes || [],
     };
@@ -196,7 +202,11 @@ function stream(req, res, projectDir) {
     'X-Accel-Buffering': 'no',
   });
   const file = bridge.timelineFile(projectDir);
+  // A long-lived project's timeline can grow large: a new viewer gets its latest part
+  // only (older tasks are rebuilt from their task files), starting at a whole line.
   let offset = 0;
+  try { offset = Math.max(0, fs.statSync(file).size - MAX_HISTORY_BYTES); } catch { /* no timeline yet */ }
+  let skipPartial = offset > 0;
   let carry = '';
   let lastSig = '';
   const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -215,6 +225,7 @@ function stream(req, res, projectDir) {
       const text = carry + buf.toString('utf8');
       const lines = text.split('\n');
       carry = lines.pop();
+      if (skipPartial) { lines.shift(); skipPartial = false; }
       const events = [];
       for (const l of lines) { if (l.trim()) { try { const e = JSON.parse(l); if (bridge.trustedEvent(e, key)) events.push(e); } catch { /* skip */ } } }
       if (events.length) send('timeline', events);
@@ -305,7 +316,10 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/models') {
       // Models that reached a usage limit, keyed by model (all levels of an Antigravity model share it).
       const limits = Object.values(bridge.activeLimits()).map((l) => ({ key: require('./limits').limitKey(l.model), kind: l.kind, until: l.until }));
-      return json(res, 200, { models: await getModels(), limits });
+      // Each model's record on this machine: tasks reviewed, approved on the first try.
+      const records = {};
+      for (const [m, r] of Object.entries(bridge.trackRecord())) if (r.reviewed) records[m] = { reviewed: r.reviewed, approved: r.approved, first_try: r.first_try, runs: r.runs };
+      return json(res, 200, { models: await getModels(), limits, records });
     }
     if (url.pathname === '/api/update') return json(res, 200, updates.status(bridge.userDir(), pkg.version));
 
@@ -321,6 +335,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/config') {
       const body = await readBody(req);
       return json(res, 200, { config: bridge.writeConfig(projectDir, body) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/revert') {
+      const body = await readBody(req);
+      const id = bridge.resolveTaskId(projectDir, String(body.task || ''));
+      return json(res, 200, bridge.rollback(projectDir, id, { by: 'user' }));
     }
     if (req.method === 'POST' && url.pathname === '/api/cancel') {
       const body = await readBody(req);

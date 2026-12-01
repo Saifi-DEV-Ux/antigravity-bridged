@@ -8,6 +8,7 @@ const os = require('os');
 const { spawn, spawnSync } = require('child_process');
 const providers = require('./providers');
 const limits = require('./limits');
+const checkpoints = require('./checkpoints');
 
 const BRIDGE_DIR = '.bridge';
 const SKIP_DIRS = new Set([
@@ -30,6 +31,9 @@ function paths(projectDir, taskId) {
     p.spec = path.join(p.tasks, `${taskId}.md`);
     p.meta = path.join(p.tasks, `${taskId}.json`);
     p.report = path.join(p.reports, `${taskId}.md`);
+    // Written by cancel, read by the worker: cancel never edits the task file while the
+    // worker (its only writer) is running.
+    p.cancel = path.join(p.tasks, `${taskId}.cancel`);
   }
   return p;
 }
@@ -96,7 +100,9 @@ function timelineKey() {
     fs.writeFileSync(file, k, { mode: 0o600 }); return k;
   }
 }
-const SIGNED_ACTORS = new Set(['claude', 'user']);
+// Claude's, the user's and Arcwright's own events (check results) are signed, so an
+// agent writing to the timeline cannot fake them.
+const SIGNED_ACTORS = new Set(['claude', 'user', 'arcwright']);
 function signEvent(ev, key) {
   const { sig, ...body } = ev;
   return require('crypto').createHmac('sha256', key).update(JSON.stringify(body)).digest('hex').slice(0, 32);
@@ -107,12 +113,17 @@ function trustedEvent(ev, key = timelineKey()) {
   if (!SIGNED_ACTORS.has(ev.actor)) return true;
   return typeof ev.sig === 'string' && ev.sig === signEvent(ev, key);
 }
+const TIMELINE_MAX_BYTES = Number(process.env.AGB_TIMELINE_MAX_BYTES) || 50 * 1024 * 1024;
 function appendTimeline(projectDir, ev) {
   try {
     fs.mkdirSync(paths(projectDir).root, { recursive: true });
     const full = { ts: new Date().toISOString(), ...ev };
     if (SIGNED_ACTORS.has(full.actor)) full.sig = signEvent(full, timelineKey());
-    fs.appendFileSync(timelineFile(projectDir), `${JSON.stringify(full)}\n`);
+    const file = timelineFile(projectDir);
+    // Keep it bounded: past the limit the feed starts over and the previous one is kept
+    // as timeline.1.ndjson (task files keep the full history).
+    try { if (fs.statSync(file).size > TIMELINE_MAX_BYTES) fs.renameSync(file, file.replace(/\.ndjson$/, '.1.ndjson')); } catch { /* new file */ }
+    fs.appendFileSync(file, `${JSON.stringify(full)}\n`);
   } catch { /* the feed is best effort; never break a run over it */ }
 }
 
@@ -135,6 +146,8 @@ function cleanConfig(input) {
   if (typeof input.model === 'string' && /^[\w.:-]{1,80}$/.test(input.model)) cfg.model = input.model;
   if (MODES.includes(input.mode)) cfg.mode = input.mode;
   if (typeof input.allow_commands === 'boolean') cfg.allow_commands = input.allow_commands;
+  // Run each task's acceptance checks automatically when its agent finishes.
+  if (typeof input.run_checks === 'boolean') cfg.run_checks = input.run_checks;
   const t = Number(input.timeout_minutes);
   if (Number.isFinite(t) && t >= 1) cfg.timeout_minutes = Math.min(Math.round(t), 240);
   // The models Claude may choose from; empty or absent means any model.
@@ -176,10 +189,19 @@ function listTaskIds(projectDir) {
     .map((f) => f.replace(/\.json$/, '')).sort();
 }
 
+// The next free number, claimed with an exclusive create, so two Claude sessions
+// dispatching at the same moment never get the same task number.
 function nextTaskId(projectDir, title) {
+  const dir = paths(projectDir).tasks;
   const ids = listTaskIds(projectDir);
-  const max = ids.reduce((m, id) => Math.max(m, parseInt(id, 10) || 0), 0);
-  return `${String(max + 1).padStart(3, '0')}-${slugify(title)}`;
+  let n = ids.reduce((m, id) => Math.max(m, parseInt(id, 10) || 0), 0) + 1;
+  for (let tries = 0; tries < 1000; tries++, n++) {
+    const num = String(n).padStart(3, '0');
+    if (ids.some((id) => id.startsWith(`${num}-`))) continue;
+    try { fs.writeFileSync(path.join(dir, `.claim-${num}`), '', { flag: 'wx' }); } catch (e) { if (e.code === 'EEXIST') continue; throw e; }
+    return `${num}-${slugify(title)}`;
+  }
+  throw new Error('Could not pick a task number.');
 }
 
 function resolveTaskId(projectDir, taskId) {
@@ -323,6 +345,179 @@ function diffSnapshots(before, after) {
   return { added: added.sort(), modified: modified.sort(), deleted: deleted.sort() };
 }
 
+// ---------- acceptance checks ----------
+// Claude can give a task commands that prove it works (tests, build, lint). When the
+// user turned on automatic checks in the console, Arcwright runs them as soon as the
+// agent finishes, and sends failures back to the same agent before Claude reviews.
+
+// Files that run code or instruct agents: worth reading before running anything.
+const SENSITIVE = /(^|\/)(claude|agents|gemini)\.md$|(^|\/)\.claude\/|(^|\/)\.mcp\.json$|(^|\/)\.cursor(rules)?(\/|$)|(^|\/)package\.json$|(^|\/)\.vscode\/|(^|\/)\.github\/workflows\/|(^|\/)\.husky\/|(^|\/)\.git\/|(^|\/)makefile$|\.config\.(c|m)?[jt]s$|(^|\/)(conftest|setup)\.py$|(^|\/)pyproject\.toml$|(^|\/)\.envrc$|(^|\/)\.devcontainer\/|(^|\/)dockerfile$|(^|\/)docker-compose[^/]*$|\.(sh|bat|cmd|ps1)$/i;
+const MAX_CHECKS = 8;
+const MAX_AUTO_FIX = 3;
+
+// [{ name, command, timeout_seconds }] from what Claude passed, or undefined.
+function cleanChecks(input) {
+  if (input === undefined || input === null) return undefined;
+  if (!Array.isArray(input)) throw new Error('checks must be a list of commands, e.g. ["npm test"] or [{"name": "tests", "command": "npm test"}].');
+  return input.slice(0, MAX_CHECKS).map((c) => {
+    const o = typeof c === 'string' ? { command: c } : (c && typeof c === 'object' ? c : {});
+    const command = typeof o.command === 'string' ? o.command.trim() : '';
+    if (!command || command.length > 500 || /[\r\n\0]/.test(command)) throw new Error('Each check needs a one-line command of up to 500 characters.');
+    const name = (typeof o.name === 'string' && o.name.trim() ? o.name : command).replace(/\s+/g, ' ').trim().slice(0, 60);
+    const t = Number(o.timeout_seconds);
+    return { name, command, timeout_seconds: Number.isFinite(t) && t >= 5 ? Math.min(Math.round(t), 1800) : 300 };
+  });
+}
+function cleanAutoFix(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), 0), MAX_AUTO_FIX) : 1;
+}
+// The checks are kept in the task file, which agents could reach: signed, so a changed
+// command is never run.
+function signChecks(taskId, list) {
+  return require('crypto').createHmac('sha256', timelineKey()).update(`${taskId}\n${JSON.stringify(list)}`).digest('hex');
+}
+function storedChecks(taskId, stored) {
+  if (!stored || !Array.isArray(stored.list) || !stored.list.length) return null;
+  return { list: stored.list, auto_fix: cleanAutoFix(stored.auto_fix), valid: stored.sig === signChecks(taskId, stored.list) };
+}
+
+// Runs the task's checks in the project. Returns { state, reason?, files?, results }.
+async function runChecks(projectDir, taskId, runN, checks, changes) {
+  const p = paths(projectDir, taskId);
+  if (!checks.valid) return { state: 'not_run', reason: 'changed', results: [] };
+  if (!readConfig(projectDir).run_checks) return { state: 'not_run', reason: 'off', results: [] };
+  const risky = [...(changes.added || []), ...(changes.modified || [])].filter((f) => SENSITIVE.test(f) && !f.startsWith(`${BRIDGE_DIR}/`));
+  if (risky.length) return { state: 'not_run', reason: 'sensitive', files: risky, results: [] };
+  const { runCommand } = require('./shell');
+  const tl = { actor: 'arcwright', task: taskId, run: runN };
+  const results = [];
+  for (const c of checks.list) {
+    if (fs.existsSync(p.cancel)) break;
+    appendTimeline(projectDir, { ...tl, kind: 'check', name: c.name, command: c.command, state: 'ACTIVE' });
+    const r = await runCommand(c.command, { cwd: projectDir, timeoutMs: c.timeout_seconds * 1000 });
+    const passed = r.code === 0 && !r.timedOut && !r.error;
+    const res = {
+      name: c.name, command: c.command, passed, exit_code: r.code, timed_out: r.timedOut || undefined,
+      seconds: Math.round(r.ms / 100) / 10, output: (r.error ? `Failed to start: ${r.error}\n` : '') + r.output.slice(-3000),
+    };
+    results.push(res);
+    appendTimeline(projectDir, { ...tl, kind: 'check', name: c.name, command: c.command, state: passed ? 'PASSED' : 'FAILED', exit_code: r.code, timed_out: res.timed_out, duration: res.seconds });
+  }
+  return { state: results.length === checks.list.length && results.every((x) => x.passed) ? 'passed' : 'failed', results };
+}
+
+// The follow-up Arcwright writes for the agent when its checks failed.
+function checkFailureMessage(results) {
+  const lines = ['The acceptance checks failed after your last change. Fix the code so they pass, then run them again if you can.', ''];
+  for (const r of results.filter((x) => !x.passed)) {
+    lines.push(`## ${r.name}`, '', `Command: \`${r.command}\``, `Result: ${r.timed_out ? 'timed out' : `exit code ${r.exit_code}`}`, '', '```', r.output.trim().slice(-2500) || '(no output)', '```', '');
+  }
+  lines.push('Do not change the checks themselves or the tests they run unless the spec asks for it.');
+  return lines.join('\n');
+}
+
+// ---------- outcome ledger ----------
+// One line per finished run and per review, in the user's folder, so Claude can choose
+// models on evidence ("this model's work was approved on the first try 9 times out of
+// 10 here"). Numbers only: no paths, titles, specs or code; projects and tasks are
+// hashed.
+
+function ledgerFile() { return process.env.AGB_LEDGER_FILE || path.join(userDir(), 'runs.ndjson'); }
+function hashId(...parts) { return require('crypto').createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16); }
+function ledger(entry) {
+  try {
+    const file = ledgerFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    try { if (fs.statSync(file).size > 20 * 1024 * 1024) fs.renameSync(file, `${file}.1`); } catch { /* new */ }
+    fs.appendFileSync(file, `${JSON.stringify({ ts: new Date().toISOString(), ...entry })}\n`);
+  } catch { /* a convenience: never break a run over it */ }
+}
+
+// Per model: { runs, done, failed, limits, reviewed, approved, first_try, checks_run, checks_passed, seconds: [...], tokens }.
+function trackRecord() {
+  let text = '';
+  try { text = fs.readFileSync(ledgerFile(), 'utf8'); } catch { return {}; }
+  const out = {};
+  const get = (m) => (out[m] ||= { runs: 0, done: 0, failed: 0, limits: 0, reviewed: 0, approved: 0, first_try: 0, changes_requested: 0, checks_run: 0, checks_passed: 0, seconds: [], tokens: 0 });
+  const tasks = new Map(); // a task's latest review decides how it counts
+  for (const line of text.split('\n')) {
+    let e; try { e = JSON.parse(line); } catch { continue; }
+    if (!e || typeof e.model !== 'string' || !/^[\w.:/@-]{1,120}$/.test(e.model)) continue;
+    const r = get(e.model);
+    if (e.kind === 'run') {
+      r.runs++;
+      if (e.status === 'done') { r.done++; if (Number.isFinite(e.seconds)) r.seconds.push(e.seconds); }
+      if (e.status === 'failed') r.failed++;
+      if (e.limit) r.limits++;
+      if (e.checks === 'passed' || e.checks === 'failed') { r.checks_run++; if (e.checks === 'passed') r.checks_passed++; }
+      if (Number.isFinite(e.tokens)) r.tokens += e.tokens;
+    } else if (e.kind === 'review') {
+      if (e.verdict !== 'approved') r.changes_requested++;
+      tasks.set(e.task, e);
+    }
+  }
+  for (const e of tasks.values()) {
+    const r = get(e.model);
+    r.reviewed++;
+    if (e.verdict === 'approved') { r.approved++; if (e.claude_followups === 0) r.first_try++; }
+  }
+  for (const r of Object.values(out)) {
+    const s = r.seconds.sort((a, b) => a - b);
+    r.median_seconds = s.length ? s[Math.floor(s.length / 2)] : null;
+    delete r.seconds;
+  }
+  return out;
+}
+
+// Lines for Claude: each model's record on this machine.
+function trackRecordText() {
+  const rec = trackRecord();
+  const rows = Object.entries(rec).filter(([, r]) => r.reviewed || r.runs).sort((a, b) => (b[1].reviewed - a[1].reviewed) || (b[1].runs - a[1].runs));
+  if (!rows.length) return '';
+  const lines = ['Track record on this machine (from Arcwright\'s log; small numbers are weak evidence):'];
+  for (const [m, r] of rows.slice(0, 20)) {
+    const bits = [];
+    if (r.reviewed) bits.push(`${r.reviewed} task${r.reviewed === 1 ? '' : 's'} reviewed, ${r.approved} approved (${r.first_try} on the first try)`);
+    bits.push(`${r.runs} run${r.runs === 1 ? '' : 's'}${r.failed ? `, ${r.failed} failed` : ''}${r.limits ? ` (${r.limits} at a usage limit)` : ''}`);
+    if (r.checks_run) bits.push(`checks passed ${r.checks_passed} of ${r.checks_run}`);
+    if (r.median_seconds !== null) bits.push(`median ${r.median_seconds} s per run`);
+    lines.push(`- ${m}: ${bits.join('; ')}`);
+  }
+  return lines.join('\n');
+}
+
+// What the agents did in a project: the work kept off Claude.
+function projectTotals(projectDir) {
+  const t = { tasks: 0, runs: 0, tokens: 0, local_tokens: 0, local_runs: 0, lines_added: 0, lines_removed: 0 };
+  for (const id of listTaskIds(projectDir)) {
+    let m; try { m = loadMeta(projectDir, id); } catch { continue; }
+    t.tasks++;
+    for (const r of m.runs) {
+      t.runs++;
+      const local = providers.resolveModel(r.model).provider.name !== 'antigravity';
+      if (local) t.local_runs++;
+      if (Number.isFinite(r.tokens)) { t.tokens += r.tokens; if (local) t.local_tokens += r.tokens; }
+      t.lines_added += Number.isInteger(r.lines_added) ? r.lines_added : 0;
+      t.lines_removed += Number.isInteger(r.lines_removed) ? r.lines_removed : 0;
+    }
+  }
+  return t;
+}
+
+// Lines changed and tokens used by one run, from its result.
+function runTotals(result) {
+  const out = {};
+  if (result.lines && typeof result.lines === 'object') {
+    out.lines_added = 0; out.lines_removed = 0;
+    for (const v of Object.values(result.lines)) { out.lines_added += v.added || 0; out.lines_removed += v.removed || 0; }
+  }
+  const u = result.usage || {};
+  const tokens = Number.isFinite(u.total_tokens) ? u.total_tokens : (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0);
+  if (tokens > 0) out.tokens = tokens;
+  return out;
+}
+
 // ---------- worker (runs detached, one per run) ----------
 
 async function runWorker(projectDir, taskId, runN) {
@@ -336,18 +531,32 @@ async function runWorker(projectDir, taskId, runN) {
   meta.worker_pid = process.pid;
   writeJson(p.meta, meta);
   const started = Date.now();
-  const finish = (result) => {
+  // keepRunning: Arcwright sends failed checks back to the agent right away, so the task
+  // stays "running" and this worker carries on with the next run.
+  const finish = (result, keepRunning = false) => {
     writeJson(resultFile, result);
     const m = readJson(p.meta);
     const r = m.runs.find((x) => x.n === runN);
+    const ch = result.checks;
     Object.assign(r, {
       status: result.status, finished_at: new Date().toISOString(),
       duration_seconds: result.duration_seconds, changes: result.changes, error: result.error || undefined,
       limit: result.limit || undefined,
+      checkpoint: result.checkpoint || undefined,
+      ...runTotals(result),
+      checks: ch ? { state: ch.state, reason: ch.reason, passed: ch.results.filter((x) => x.passed).length, failed: ch.results.filter((x) => !x.passed).length } : undefined,
     });
-    m.status = result.status === 'done' ? 'awaiting_review' : result.status;
+    m.status = keepRunning ? 'running' : result.status === 'done' ? 'awaiting_review' : result.status;
     if (result.conversation_id) m.conversation_id = result.conversation_id;
-    delete m.worker_pid; delete m.child_pid; delete m.agy_pid;
+    const tot = runTotals(result);
+    ledger({
+      kind: 'run', project: hashId(projectDir), task: hashId(projectDir, taskId), model: r.model || 'default', provider: result.provider,
+      run_kind: r.auto ? 'auto' : r.takeover_from ? 'takeover' : r.kind, status: result.status, seconds: result.duration_seconds,
+      tokens: tot.tokens, files: result.changes ? Object.values(result.changes).reduce((n, l) => n + l.filter((f) => !f.startsWith(`${BRIDGE_DIR}/`)).length, 0) : 0,
+      lines_added: tot.lines_added, lines_removed: tot.lines_removed, checks: ch ? ch.state : undefined, limit: result.limit ? result.limit.kind : undefined,
+    });
+    if (!keepRunning) delete m.worker_pid;
+    delete m.child_pid; delete m.agy_pid;
     m.updated_at = new Date().toISOString();
     writeJson(p.meta, m);
   };
@@ -357,6 +566,8 @@ async function runWorker(projectDir, taskId, runN) {
   if (unavailable) return finish({ status: 'failed', error: unavailable, duration_seconds: 0 });
 
   const before = snapshot(projectDir);
+  // A checkpoint of the files (git projects): real diffs, and a way back.
+  const cpBefore = checkpoints.save(projectDir, taskId, runN, 'before');
   const log = fs.openSync(logFile, 'a');
 
   // Every provider reports as the implementer, so the console, the live map and the
@@ -410,15 +621,20 @@ async function runWorker(projectDir, taskId, runN) {
   // Files the agent wrote in folders the snapshot skips (build output, node_modules...).
   const listed = new Set([...changes.added, ...changes.modified, ...changes.deleted]);
   for (const f of touched) if (!listed.has(f) && fs.existsSync(path.join(projectDir, f))) changes.modified.push(f);
-  const cancelled = readJson(p.meta)?.cancel_requested;
+  const cpAfter = cpBefore ? checkpoints.save(projectDir, taskId, runN, 'after') : null;
+  const projectFiles = [...changes.added, ...changes.modified, ...changes.deleted].filter((f) => !f.startsWith(`${BRIDGE_DIR}/`));
+  const lines = cpAfter ? checkpoints.numstat(projectDir, cpBefore, cpAfter, projectFiles) : {};
+  const checkpoint = cpBefore && cpAfter ? { before: cpBefore, after: cpAfter } : undefined;
+  const cancelled = fs.existsSync(p.cancel) || readJson(p.meta)?.cancel_requested;
   const status = cancelled ? 'cancelled' : out.ok ? 'done' : 'failed';
   let error = out.ok ? undefined : out.error;
   // A run that failed because the model reached a usage limit: say so, and set the
   // model aside so Claude continues on another one. A model that works again is cleared.
   let limit = null;
   if (status === 'failed') {
-    const response = typeof out.response === 'string' && out.response.length < 800 ? out.response : '';
-    const found = limits.detect([out.error, out.status, out.diagnostics, response]);
+    // Only what the provider itself said: never the agent's own words, which may talk
+    // about rate limits or quote a 429 from the code it is working on.
+    const found = limits.detect([out.error, out.status, out.diagnostics]);
     if (found) {
       limit = { model: run.model, ...found };
       setLimit(run.model, found);
@@ -431,20 +647,52 @@ async function runWorker(projectDir, taskId, runN) {
     ...tl, kind: 'run_end', status, changes, error, limit: limit || undefined,
     duration: Math.round((Date.now() - started) / 1000), denied: out.denied_actions,
   });
+
+  // The task's acceptance checks, while the task is still "running" for Claude.
+  const checks = status === 'done' ? storedChecks(taskId, readJson(p.meta)?.checks) : null;
+  const checkResult = checks ? await runChecks(projectDir, taskId, runN, checks, changes) : undefined;
+  const conversation = out.conversation_id ?? run.conversation_id ?? null;
+  // Failed checks go back to the same agent, up to auto_fix times in a row, before Claude
+  // sees the task.
+  let fixMessage = null;
+  if (checkResult && checkResult.state === 'failed' && conversation && !fs.existsSync(p.cancel)) {
+    const runs = readJson(p.meta).runs;
+    let autoInARow = 0;
+    for (let i = runs.length - 1; i >= 0 && runs[i].auto; i--) autoInARow++;
+    if (autoInARow < checks.auto_fix) fixMessage = checkFailureMessage(checkResult.results);
+  }
   finish({
     status,
     provider: provider.name,
     exit_code: out.exit_code,
     provider_status: out.status ?? null,
-    conversation_id: out.conversation_id ?? run.conversation_id ?? null,
+    conversation_id: conversation,
     response: out.response ?? null,
     usage: out.usage ?? null,
     denied_actions: out.denied_actions ?? undefined,
     duration_seconds: Math.round((Date.now() - started) / 1000),
     changes,
+    lines,
+    checkpoint,
     error,
     limit: limit || undefined,
-  });
+    checks: checkResult,
+  }, Boolean(fixMessage));
+
+  if (fixMessage) {
+    let next;
+    try {
+      next = prepareRun(projectDir, taskId, { message: fixMessage, model: run.model, model_reason: 'Same agent, fixing the checks that failed' }, 'followup', { auto: true });
+    } catch (e) {
+      // Could not start the fix (the user changed the allowed models...): Claude takes over.
+      const m = readJson(p.meta);
+      m.status = 'awaiting_review'; delete m.worker_pid; m.updated_at = new Date().toISOString();
+      writeJson(p.meta, m);
+      return;
+    }
+    appendTimeline(projectDir, { actor: 'arcwright', kind: 'autofix', task: taskId, run: next, failed: checkResult.results.filter((x) => !x.passed).map((x) => x.name) });
+    return runWorker(projectDir, taskId, next);
+  }
 }
 
 // ---------- public operations ----------
@@ -452,6 +700,18 @@ async function runWorker(projectDir, taskId, runN) {
 const DEFAULT_TIMEOUT_MIN = 30;
 
 function startRun(projectDir, taskId, opts, kind) {
+  const n = prepareRun(projectDir, taskId, opts, kind);
+  const worker = spawn(process.execPath, [path.join(__dirname, 'index.js'), '--worker', projectDir, taskId, String(n)], {
+    detached: true, windowsHide: true, stdio: 'ignore',
+  });
+  worker.unref();
+  return n;
+}
+
+// Adds the next run to the task file and returns its number. extra.auto marks a run
+// Arcwright started itself (failed checks sent back to the agent); its worker keeps
+// running it, so the worker's pid is kept.
+function prepareRun(projectDir, taskId, opts, kind, extra = {}) {
   const p = paths(projectDir, taskId);
   const meta = readJson(p.meta);
   const n = meta.runs.length + 1;
@@ -496,10 +756,15 @@ function startRun(projectDir, taskId, opts, kind) {
   if (kind === 'followup' && !takeover && !run.conversation_id) {
     throw new Error(`Task ${taskId} has no Antigravity conversation to continue (its first run never succeeded). Dispatch a new task instead.`);
   }
+  if (extra.auto) run.auto = true;
   meta.runs.push(run);
   meta.status = 'running';
   delete meta.cancel_requested;
-  delete meta.worker_pid; delete meta.child_pid; delete meta.agy_pid;
+  if (!extra.auto) {
+    try { fs.rmSync(p.cancel, { force: true }); } catch { /* none */ }
+    delete meta.worker_pid;
+  }
+  delete meta.child_pid; delete meta.agy_pid;
   meta.updated_at = run.started_at;
 
   // Write the run to disk BEFORE starting the worker, and never after: the worker reads
@@ -507,10 +772,6 @@ function startRun(projectDir, taskId, opts, kind) {
   // (it records its own pid). Writing after the spawn raced with a fast worker, which
   // could miss its run and crash, or have its final result overwritten.
   writeJson(p.meta, meta);
-  const worker = spawn(process.execPath, [path.join(__dirname, 'index.js'), '--worker', projectDir, taskId, String(n)], {
-    detached: true, windowsHide: true, stdio: 'ignore',
-  });
-  worker.unref();
   return n;
 }
 
@@ -609,12 +870,14 @@ function dispatch(opts) {
   const want = cfg0.model || opts.model || process.env.AGY_DEFAULT_MODEL;
   if (!/^[\w.:/@-]{1,120}$/.test(want) || want.startsWith('-')) throw new Error(`Invalid model id "${String(want).slice(0, 60)}".`);
   checkLimit(cfg0, want, opts);
+  const checkList = cleanChecks(opts.checks);
   const taskId = nextTaskId(projectDir, opts.title);
   const p = paths(projectDir, taskId);
   const now = new Date().toISOString();
   const agent = typeof opts.agent === 'string' && opts.agent.trim() ? opts.agent.trim().slice(0, 40) : undefined;
+  const checks = checkList && checkList.length ? { list: checkList, auto_fix: cleanAutoFix(opts.auto_fix), sig: signChecks(taskId, checkList) } : undefined;
   fs.writeFileSync(p.spec, `# ${opts.title}\n\n${opts.spec.trim()}\n`);
-  writeJson(p.meta, { id: taskId, title: opts.title, agent, status: 'created', created_at: now, updated_at: now, runs: [] });
+  writeJson(p.meta, { id: taskId, title: opts.title, agent, status: 'created', created_at: now, updated_at: now, checks, runs: [] });
   registerProject(projectDir);
   appendTimeline(projectDir, { actor: 'claude', kind: 'spec', task: taskId, title: opts.title, agent, text: opts.spec.trim() });
   const n = startRun(projectDir, taskId, opts, 'initial');
@@ -631,6 +894,15 @@ function followup(opts) {
   const limited = Boolean(meta.runs[meta.runs.length - 1]?.limit);
   if (!meta.conversation_id && !limited) {
     throw new Error(`Task ${taskId} has no Antigravity conversation to continue (its first run never succeeded). Dispatch a new task instead.`);
+  }
+  // New checks (or a new auto_fix count) replace the task's.
+  const checkList = cleanChecks(opts.checks);
+  if (checkList !== undefined || opts.auto_fix !== undefined) {
+    const p = paths(projectDir, taskId);
+    const raw = readJson(p.meta);
+    const list = checkList !== undefined ? checkList : (raw.checks && raw.checks.list) || [];
+    raw.checks = list.length ? { list, auto_fix: cleanAutoFix(opts.auto_fix ?? raw.checks?.auto_fix), sig: signChecks(taskId, list) } : undefined;
+    writeJson(p.meta, raw);
   }
   registerProject(projectDir);
   appendTimeline(projectDir, { actor: 'claude', kind: 'followup', task: taskId, text: String(opts.message).trim() });
@@ -658,11 +930,14 @@ function taskView(projectDir, taskId, { full = true } = {}) {
     runs: meta.runs.map((r) => ({
       n: r.n, kind: r.kind, status: r.status, model: r.model || 'default', model_reason: r.model_reason, mode: r.mode,
       started_at: r.started_at, duration_seconds: r.duration_seconds, error: r.error,
-      limit: r.limit, takeover_from: r.takeover_from,
+      limit: r.limit, takeover_from: r.takeover_from, auto: r.auto || undefined, checks: r.checks,
     })),
+    checks: meta.checks && Array.isArray(meta.checks.list) ? meta.checks.list : [],
     last_run: result ? {
       status: result.status, response: result.response, error: result.error,
-      changes: result.changes, usage: result.usage, denied_actions: result.denied_actions,
+      changes: result.changes, usage: result.usage, denied_actions: result.denied_actions, checks: result.checks,
+      lines: result.lines && typeof result.lines === 'object' ? result.lines : undefined,
+      checkpoint: result.checkpoint && COMMIT_ID.test(result.checkpoint.before) && COMMIT_ID.test(result.checkpoint.after) ? result.checkpoint : undefined,
     } : last && last.error && last.status !== 'running' ? {
       // No result file: the worker died or never started. Report why, with the log to read.
       status: last.status,
@@ -673,6 +948,26 @@ function taskView(projectDir, taskId, { full = true } = {}) {
       report: fs.existsSync(p.report) ? path.relative(projectDir, p.report) : null,
     },
   };
+  // After automatic fixes, the files changed since Claude last looked span several runs.
+  if (last && last.auto && view.last_run && view.last_run.changes) {
+    const all = { added: new Set(), modified: new Set(), deleted: new Set() };
+    let from = null;
+    for (let i = meta.runs.length - 1; i >= 0; i--) {
+      const r = meta.runs[i];
+      for (const k of ['added', 'modified', 'deleted']) for (const f of (r.changes && r.changes[k]) || []) all[k].add(f);
+      if (r.checkpoint && COMMIT_ID.test(r.checkpoint.before)) from = r.checkpoint.before;
+      if (!r.auto) break;
+    }
+    view.last_run.changes = { added: [...all.added].sort(), modified: [...all.modified].sort(), deleted: [...all.deleted].sort() };
+    view.last_run.changes_span = true;
+    // Line counts and the diff range over the whole span.
+    const to = view.last_run.checkpoint && view.last_run.checkpoint.after;
+    if (from && to) {
+      const files = [...all.added, ...all.modified, ...all.deleted].filter((f) => !f.startsWith(`${BRIDGE_DIR}/`));
+      view.last_run.lines = checkpoints.numstat(projectDir, from, to, files);
+      view.last_run.checkpoint = { before: from, after: to };
+    }
+  }
   if (full) view.report = readText(p.report);
   return view;
 }
@@ -689,8 +984,7 @@ function cancel(projectDir, taskId, by = 'claude') {
   const p = paths(projectDir, taskId);
   const meta = loadMeta(projectDir, taskId);
   if (meta.status !== 'running') return `Task ${taskId} is not running (status: ${meta.status}).`;
-  meta.cancel_requested = true;
-  writeJson(p.meta, meta);
+  fs.writeFileSync(p.cancel, new Date().toISOString());
   appendTimeline(projectDir, { actor: by, kind: 'cancel', task: taskId });
   for (const pid of [meta.child_pid, meta.agy_pid, meta.worker_pid].filter((p) => Number.isInteger(p) && isOurs(p))) {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
@@ -727,7 +1021,38 @@ function setStatus(projectDir, taskId, status, note) {
   meta.updated_at = new Date().toISOString();
   writeJson(p.meta, meta);
   appendTimeline(projectDir, { actor: 'claude', kind: 'review', task: taskId, verdict: status, text: note || '' });
+  // Credit the review to the model whose work it judged (automatic fixes included), and
+  // count the fixes Claude itself had to ask for.
+  const lastWork = [...meta.runs].reverse().find((r) => r.status === 'done');
+  if (lastWork) {
+    ledger({
+      kind: 'review', project: hashId(projectDir), task: hashId(projectDir, taskId), model: lastWork.model || 'default', verdict: status,
+      claude_followups: meta.runs.filter((r) => r.kind === 'followup' && !r.auto && !r.takeover_from).length, runs: meta.runs.length,
+    });
+  }
   return meta;
+}
+
+// Puts the files a task changed back as they were before its first run (git projects).
+// A file edited since the task's last run is left alone unless force.
+const COMMIT_ID = /^[0-9a-f]{40,64}$/;
+function rollback(projectDir, taskId, { force = false, by = 'claude' } = {}) {
+  const p = paths(projectDir, taskId);
+  const meta = loadMeta(projectDir, taskId);
+  if (meta.status === 'running') throw new Error(`Task ${taskId} is running; cancel it first.`);
+  const runs = meta.runs.filter((r) => r.checkpoint && COMMIT_ID.test(r.checkpoint.before) && COMMIT_ID.test(r.checkpoint.after));
+  if (!runs.length) throw new Error(`Task ${taskId} has no checkpoint to go back to. Checkpoints are taken when the project is in a git repository (from Arcwright 2.4).`);
+  const first = meta.runs.indexOf(runs[0]);
+  const files = new Set();
+  for (const r of meta.runs.slice(first)) for (const k of ['added', 'modified', 'deleted']) for (const f of (r.changes && r.changes[k]) || []) if (!f.startsWith(`${BRIDGE_DIR}/`)) files.add(f);
+  const res = checkpoints.restore(projectDir, runs[0].checkpoint.before, runs[runs.length - 1].checkpoint.after, [...files].sort(), { force: Boolean(force) });
+  const raw = readJson(p.meta);
+  raw.status = 'reverted';
+  (raw.notes ||= []).push({ at: new Date().toISOString(), status: 'reverted', note: `Reverted by ${by}: ${res.restored.length + res.removed.length} file(s) put back${res.skipped.length ? `, ${res.skipped.length} left as they are` : ''}.` });
+  raw.updated_at = new Date().toISOString();
+  writeJson(p.meta, raw);
+  appendTimeline(projectDir, { actor: by === 'user' ? 'user' : 'claude', kind: 'revert', task: taskId, restored: res.restored, removed: res.removed, skipped: res.skipped });
+  return res;
 }
 
 // ---------- project registry (lets the console list every bridged project) ----------
@@ -806,8 +1131,8 @@ const { findAgy, streamToTimeline } = providers.antigravity;
 
 module.exports = {
   resolveProject, resolveTaskId, dispatch, followup, waitFor, taskView, listTasks,
-  cancel, setStatus, listModels, runWorker, findAgy,
-  activeLimits, limitFor, limitsText, availableAllowed, limitsFile, userDir,
+  cancel, setStatus, rollback, listModels, runWorker, findAgy, trackRecord, trackRecordText, projectTotals, ledgerFile,
+  activeLimits, limitFor, limitsText, availableAllowed, limitsFile, userDir, SENSITIVE, cleanChecks,
   paths, readJson, readText, loadMeta, listTaskIds, timelineFile, appendTimeline,
   readConfig, writeConfig, listProjects, registerProject, consoleToken, newConsoleToken, readConsoleToken, tokenFile, trustedEvent, timelineKey, configFile, streamToTimeline, BRIDGE_DIR, SKIP_DIRS,
 };

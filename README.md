@@ -36,8 +36,10 @@ Arcwright turns [Claude Code](https://claude.com/claude-code) into the architect
 - **Any model, cloud or local.** Antigravity's models for the hard work; any model on your machine for small tasks, at no cost and without your code leaving the computer. Local servers are found on their own.
 - **You decide which models are used.** Claude chooses by default; you can limit it to the models you allow (only local ones, for example) or set one model for every agent.
 - **Usage limits handled.** When a model runs out of quota or is rate limited mid-task, Arcwright says so, sets the model aside until it should be back, and Claude hands the task to another model, which builds on what is already done. Claude never takes over the coding itself.
-- **A real review loop.** Claude reads every change and runs the checks itself. Fixes continue the same agent conversation, so the agent keeps its context.
+- **A real review loop.** Claude reads every change. With automatic checks on, Arcwright runs each task's tests as soon as its agent finishes and sends failures back to the agent, so Claude reviews work that already passes. Fixes continue the same agent conversation, so the agent keeps its context.
 - **You see everything, live.** Specs, every step, results and reviews stream into the console, an interactive map you can zoom, pan and rearrange, and your editor.
+- **Nothing you can't undo.** In git projects every run is checkpointed: real line diffs for each task, and a one-click revert that never overwrites your own later edits.
+- **Routing that learns.** A private log of every run and review gives each model a track record on your machine, and Claude picks models on that evidence.
 - **Safe by design.** Local agents are confined to the project by a hardened sandbox, your settings live outside the project, the console needs a key, and agent output is framed as data for Claude. See [SECURITY.md](SECURITY.md).
 - **Everything on disk, zero dependencies.** Specs, reports, logs and the live timeline live in `.bridge/`. Node 18+ only, on Windows, macOS and Linux.
 
@@ -181,9 +183,29 @@ The [benchmark](bench/README.md) runs 12 small, real coding tasks through Arcwri
 
 | Model | Passed first try | Passed within 2 follow-ups | Median time per task | Hardware |
 | --- | --- | --- | --- | --- |
-| `ollama:qwen3.5:9b` | 12/12 | 12/12 | 65 s | RTX 4070 Laptop (8 GB), 2026-11-30 |
+| `ollama:qwen3.5:9b` | 11/12 | 12/12 | 69 s | RTX 4070 Laptop (8 GB), 2026-12-01 |
 
 The first model measured is the one on the maintainer's laptop; results for other models and hardware are welcome in [bench/results](bench/results/). What this does and does not show: a 9B local model reliably handles small, precisely specified tasks in one or two files, which is the work Claude routes to small local agents. The tasks are small, so the benchmark does not measure larger work (features across many files, unclear bugs), where Antigravity's models stay the right choice. Details per task: [bench/results](bench/results/ollama_qwen3.5_9b.md). Run it on your own models with `npm run bench -- --model <id>`.
+
+## Automatic checks
+
+Claude can give each task the commands that prove it works: its tests, a build, a linter (`checks: ["npm test"]`). Turn on **Automatic checks** in the console's agent settings, and:
+
+1. As soon as an agent finishes, Arcwright runs the task's checks in the project and shows each one live, in the transcript and on the map.
+2. If one fails, Arcwright sends the failure (command, exit code, the end of its output) back to the same agent, in the same conversation, without waiting for Claude (once by default, up to 3 times with `auto_fix`).
+3. Claude then gets the task with each check marked PASS or FAIL, so it reviews work that already passes. Local agents, which cannot run commands unless you allow it, finally get test feedback.
+
+Checks run code the agent wrote, so they are off until you turn them on, and the console asks you to confirm. They are not run when the agent changed files that run code (`package.json`, workflows, config files, hooks): Claude reads those first and runs the checks itself. The commands are signed when Claude sets them, so one changed in the task file is never run. Commands run without your secrets in their environment and are stopped with every process they started.
+
+When automatic checks are off, Claude is told the commands and runs them during review, as before.
+
+## Diffs, rollback and track record
+
+**Checkpoints.** In a git project, Arcwright saves the project's files before and after every run as private commits (`refs/arcwright/...`), without touching your index, branch or working tree. Each result then shows the lines added and removed per file, and Claude gets the `git diff` range to read exactly what the agent changed. The console shows the totals on each task.
+
+**Rollback.** When a task went wrong, Claude (`arcwright_rollback`) or you (**Revert task** in the console) can put every file it changed back as it was before it started. A file edited since the task finished is left as it is and listed, so your own later work is never lost by accident.
+
+**Track record.** Arcwright keeps a log of each run and review on your machine (`~/.arcwright/runs.ndjson`: numbers only, no code, paths or titles). From it, `arcwright_models` tells Claude how each model has done here: tasks approved on the first try, checks passed, time per run, so Claude routes on evidence. The console's models list shows each model's first-try record, and the task view shows how many tokens the agents used, and how many of them on local models, instead of Claude.
 
 ## Usage limits
 
@@ -207,7 +229,7 @@ It opens on its own with the first task, at `http://localhost:4590`. Ask Claude 
   - **A canvas you can move in:** scroll or pinch to zoom, drag the background to pan, Fit to frame everything. Drag agents, Claude and files to arrange them; the layout is saved per project, and Reset layout puts everything back.
   - **Hover** an agent to light up its channel and files; **click** it for its details: status, model and why Claude chose it, current step, time, the files it touched, and Open transcript, Follow (the camera follows it) or Stop.
   - Fully usable from the keyboard: Tab to each agent, Enter for details, arrows to move, + and - to zoom, F to fit.
-- **Agent settings.** By default Claude chooses a model for each task and says why. Tick the models Claude may use to limit its choice (only local models, for example), or set one model for every agent. Also: the mode, whether terminal commands are allowed, and a time limit. Your choices override Claude's, and Claude is told which ones you set.
+- **Agent settings.** By default Claude chooses a model for each task and says why. Tick the models Claude may use to limit its choice (only local models, for example), or set one model for every agent. Also: the mode, whether terminal commands are allowed, automatic checks, and a time limit. Your choices override Claude's, and Claude is told which ones you set.
 - **Control and context.** A stop button, live timers, action and token counters, a stepper for unfinished tasks, a task list you can hide, and history from before the live feed rebuilt from `.bridge/`.
 - **Made to be read.** Dark and light themes, keyboard navigation, screen-reader support and WCAG AA contrast.
 
@@ -237,6 +259,7 @@ After installing it, reload the window and open the project folder Claude sends 
 | `arcwright_get_task` | Status, run history, last result and full report of a task. |
 | `arcwright_list_tasks` | All tasks in the project. |
 | `arcwright_review` | Record a verdict: `approved` or `changes_requested`. |
+| `arcwright_rollback` | Undo a task: put the files it changed back as they were before it (git projects). |
 | `arcwright_cancel` | Stop a running task. |
 | `arcwright_models` | List every model agents can use: Antigravity's and the local ones, with the models you allow in the project. |
 | `arcwright_console` | Start the Live Console if needed and return its URL. |
@@ -253,6 +276,8 @@ Options for `dispatch` and `followup`:
 | `skip_permissions` | `false` | Let the agent run terminal commands without asking (only when you allow it) |
 | `timeout_minutes` | `30` | Hard limit for the run (1 to 240) |
 | `ignore_limit` | `false` | Use a model that reached its usage limit earlier, when you say its limit has reset |
+| `checks` | none | Commands that prove the task works, e.g. `["npm test"]` or `[{"name": "build", "command": "npm run build", "timeout_seconds": 300}]` (up to 8). Run by Arcwright when automatic checks are on |
+| `auto_fix` | `1` | How many times in a row failed checks go back to the agent before Claude reviews (0 to 3) |
 | `wait_seconds` | `300` | How long the call blocks before returning `running` |
 
 ## Configuration
@@ -275,6 +300,9 @@ Optional environment variables. With the installer script, set them in the `env`
 | `AGB_LOCAL_CONTEXT_CHARS` | Conversation budget for OpenAI-compatible servers, in characters (default `48000`) |
 | `AGB_LIMIT_QUOTA_MINUTES` | How long a model that used up its quota is set aside when the provider does not say (default `300`) |
 | `AGB_LIMIT_RATE_MINUTES` | The same for a rate limit (default `10`) |
+| `AGB_NO_CHECKPOINTS` | Set to `1` to never save checkpoints (no diffs or rollback) |
+| `AGB_LEDGER_FILE` | Where the run log for track records is kept (default `~/.arcwright/runs.ndjson`) |
+| `AGB_TIMELINE_MAX_BYTES` | Size at which a project's live timeline starts over, keeping the previous one as `timeline.1.ndjson` (default 50 MB) |
 | `AGB_NO_UPDATE_CHECK` | Set to `1` so the console never checks GitHub for a newer version (also off with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` or `DISABLE_UPDATES`) |
 
 ## The `.bridge/` folder
@@ -335,6 +363,10 @@ npm run test:live
 Arcwright يخلّي Claude Code هو المهندس تاع البروجي، وفريق تاع agents هو اللي يكتب الكود. Claude يخطّط، يكتب spec لكل tâche، ويعطيها لـ agent عندو اسم (كيما "Front-end engineer" ولا "Test engineer") وموديل يختارو حسب الخدمة ويقول علاش. الـ agent يقدر يكون Antigravity في الـ cloud، ولا موديل يخدم في الـ PC تاعك (Ollama، LM Studio، vLLM…) بلا ما يخرج الكود تاعك. بزاف agents يخدمو في نفس الوقت، ومن بعد Claude يراجع الكود ويجرّبو، ويطلب التصليحات حتى تولّي الخدمة مليحة.
 
 **الـ Live Console والـ map:** تشوف الهدرة كاملة لايف وكل خطوة تاع كل agent. الـ map تقدر تزومي فيها، تتحرك، وتحرّك الـ agents، وتكليكي على agent باش تشوف واش راه يدير وعلاش Claude اختار الموديل تاعو. في الـ settings تختار الموديلات اللي Claude يقدر يستعملهم، ولا موديل واحد لكامل الـ agents.
+
+**الـ checks الأوتوماتيكية:** Claude يعطي لكل tâche الـ commandes اللي يثبتو بلي خدمت (الـ tests، الـ build). كي تشعلها في الـ console، Arcwright يلانسيهم وحدو كي يكمّل الـ agent، وإذا فشلو يرجّعلو الغلطة باش يصلّحها قبل ما يشوفها Claude.
+
+**Rollback:** في البروجيات اللي فيهم git، Arcwright يحفظ الملفات قبل وبعد كل run. Claude يشوف واش تبدّل بالضبط، وتقدر ترجّع tâche كاملة بكليك (Revert task) بلا ما تخسر التبديلات اللي درتهم نتا من بعد. وكل موديل عندو سجل: شحال من tâche نجحت من أول مرة، وClaude يختار على حسابو.
 
 **كي يكمل الـ quota تاع موديل:** Arcwright يفهم بلي الموديل وصل للـ limit تاعو، يبيّنها في الـ console، ويحبس الموديل حتى يرجع. Claude يعطي الـ tâche لموديل آخر من اللي خلّيتهم، والـ agent الجديد يكمّل من وين حبس اللي قبلو. Claude يقولّك شكون كمّل وعلاش، وعمرو ما يكمّل الكود بروحو. إذا كاع الموديلات اللي خلّيتهم كملو، يحبس ويسقسيك.
 
