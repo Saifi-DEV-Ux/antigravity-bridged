@@ -8,6 +8,8 @@ Watch Claude and its agents build your project, live, without leaving the editor
 - **Notifications** when Claude assigns a task, an agent finishes, or Claude approves or asks for changes.
 - **Live log** in the Output panel (`Arcwright`).
 
-Commands: `Arcwright: Open Live Console`, `Toggle Follow Edits`, `Show Live Log`.
+- **Stays current**: when the Claude Code plugin carries a newer version of this extension, it offers to update itself in one click (built locally from the plugin's files).
+
+Commands: `Arcwright: Open Live Console`, `Toggle Follow Edits`, `Show Live Log`, `Update Extension from the Claude Code Plugin`.
 
 Needs the [Arcwright](https://github.com/Saifi-DEV-Ux/arcwright) plugin for Claude Code. Open the project folder that Claude sends tasks for.

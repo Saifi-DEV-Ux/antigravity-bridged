@@ -423,6 +423,62 @@ function currentProject() {
   return withBridge ? withBridge.uri.fsPath : (vscode.workspace.workspaceFolders || [])[0]?.uri.fsPath;
 }
 
+// ---------- updates from the Claude Code plugin ----------
+// This extension is installed from a VSIX, so the editor never updates it on its own.
+// The Claude Code plugin carries the extension's latest source (and updates itself when
+// the user turned auto-update on): when it holds a newer version than this one, offer to
+// install it. The VSIX is built on this machine from the plugin's files; nothing is
+// downloaded.
+
+const PLUGIN_CACHE = path.join(os.homedir(), '.claude', 'plugins', 'cache', 'arcwright', 'arcwright');
+const VER = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
+function cmpVer(a, b) {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+}
+// The newest plugin version that carries this extension and the VSIX builder.
+function pluginExtension() {
+  let vers = [];
+  try { vers = fs.readdirSync(PLUGIN_CACHE).filter((v) => VER.test(v)).sort(cmpVer).reverse(); } catch { return null; }
+  for (const v of vers) {
+    const dir = path.join(PLUGIN_CACHE, v);
+    const builder = path.join(dir, 'scripts', 'vsix.js');
+    if (!fs.existsSync(builder)) continue;
+    let pkg = null;
+    try { pkg = JSON.parse(readTextSafe(path.join(dir, 'extension', 'package.json')) || 'null'); } catch { /* skip */ }
+    if (pkg && pkg.name === 'arcwright' && pkg.publisher === 'saifi-dev-ux' && VER.test(String(pkg.version))) return { dir, version: pkg.version, builder };
+  }
+  return null;
+}
+
+async function checkExtensionUpdate(context, manual = false) {
+  const mine = String(context.extension.packageJSON.version);
+  const found = pluginExtension();
+  if (!found || cmpVer(found.version, mine) <= 0) {
+    if (manual) vscode.window.showInformationMessage(`Arcwright: the extension is up to date (${mine}).`);
+    return;
+  }
+  const later = 'arcwright.update.later';
+  if (!manual && context.globalState.get(later) === found.version) return;
+  const pick = await vscode.window.showInformationMessage(
+    `Arcwright ${found.version} is ready for the editor (you have ${mine}). It came with the Claude Code plugin.`, 'Update', 'Later');
+  if (pick === 'Later') { await context.globalState.update(later, found.version); return; }
+  if (pick !== 'Update') return;
+  try {
+    const { buildVsix } = require(found.builder);
+    const built = buildVsix(path.join(found.dir, 'extension'));
+    const file = path.join(os.tmpdir(), built.name);
+    fs.writeFileSync(file, built.data);
+    await vscode.commands.executeCommand('workbench.extensions.installExtension', vscode.Uri.file(file));
+    if (output) output.appendLine(`Installed the Arcwright extension ${found.version} from the Claude Code plugin.`);
+    const again = await vscode.window.showInformationMessage(`Arcwright ${found.version} is installed. Reload the window to use it.`, 'Reload');
+    if (again === 'Reload') vscode.commands.executeCommand('workbench.action.reloadWindow');
+  } catch (e) {
+    vscode.window.showWarningMessage(`Arcwright: could not update the extension (${String(e.message).slice(0, 200)}). Run "node scripts/package-extension.js --install" in ${found.dir} instead.`);
+  }
+}
+
 // ---------- activation ----------
 
 function activate(context) {
@@ -442,6 +498,7 @@ function activate(context) {
     output, status, highlight,
     vscode.commands.registerCommand('arcwright.openConsole', () => openConsole(currentProject())),
     vscode.commands.registerCommand('arcwright.showLog', () => output.show(true)),
+    vscode.commands.registerCommand('arcwright.updateExtension', () => checkExtensionUpdate(context, true)),
     vscode.commands.registerCommand('arcwright.toggleFollow', async () => {
       const next = !cfg().get('followEdits');
       await cfg().update('followEdits', next, vscode.ConfigurationTarget.Global);
@@ -453,8 +510,14 @@ function activate(context) {
   );
   syncFolders();
   output.appendLine('Arcwright is watching this workspace. Activity from Claude and the agents appears here live.');
+
+  // A newer extension in the plugin: checked shortly after start, then every few hours
+  // (Claude Code may update the plugin while the editor stays open).
+  const first = setTimeout(() => checkExtensionUpdate(context).catch(() => {}), 8000);
+  const every = setInterval(() => checkExtensionUpdate(context).catch(() => {}), 6 * 60 * 60 * 1000);
+  context.subscriptions.push({ dispose: () => { clearTimeout(first); clearInterval(every); } });
 }
 
 function deactivate() {}
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, _test: { checkExtensionUpdate, pluginExtension } };

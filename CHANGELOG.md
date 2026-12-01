@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0 (2026-12-01)
+
+The Antigravity IDE extension keeps itself up to date.
+
+- **Extension updates from the plugin**: the extension is installed from a VSIX, so the editor never updated it. Now, shortly after the editor starts and every few hours, it looks in the Claude Code plugin's folder; when the plugin carries a newer version of the extension, it offers **Update**. One click builds the VSIX on the machine from the plugin's files (nothing is downloaded), installs it and offers to reload the window. "Later" skips that version. The command `Arcwright: Update Extension from the Claude Code Plugin` checks by hand.
+- With auto-update on for the plugin, the whole chain follows on its own: Claude Code updates the plugin, the console inside the editor uses it at once, and the extension asks to update.
+- `scripts/vsix.js`: the dependency-free VSIX builder, now shared by `scripts/package-extension.js` and the extension.
+- README: install the extension straight from the plugin's folder (no clone needed), and how its updates work.
+- This first move to 2.3.0 is still by hand (`package-extension.js --install`); later versions update from the plugin.
+- Tests: the VSIX builder, and the extension's update check against a stand-in for the editor.
+
 ## 2.2.0 (2026-12-01)
 
 Know when there is a new version.
