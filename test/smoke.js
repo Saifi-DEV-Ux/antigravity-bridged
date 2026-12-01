@@ -1017,4 +1017,12 @@ function benchTests() {
   fs.rmSync(`${registry}.limits`, { force: true });
   fs.rmSync(`${registry}.ledger`, { force: true });
   console.log(`\nAll ${live ? 'live ' : ''}tests passed.`);
-})().catch((e) => { console.error('\nTEST FAILED:', e.message); console.error(`Project left at ${project}`); process.exit(1); });
+})().catch((e) => {
+  console.error('\nTEST FAILED:', e.message); console.error(`Project left at ${project}`);
+  // On GitHub Actions, also as an annotation: readable on the PR without opening the log.
+  if (process.env.GITHUB_ACTIONS) {
+    const clean = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    console.log(`::error title=Test failed::${clean(`${e.message}\n${(e.stack || '').split('\n').slice(1, 6).join('\n')}`.slice(0, 3000))}`);
+  }
+  process.exit(1);
+});
