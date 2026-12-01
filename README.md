@@ -117,11 +117,21 @@ The installer registers the MCP server in Claude Code for your user (`~/.claude.
 
 ### Antigravity IDE extension (optional)
 
-The Arcwright extension brings the live view into Antigravity IDE or VS Code. It isn't part of the Claude Code plugin. Install it from a clone:
+The Arcwright extension brings the live view into Antigravity IDE or VS Code. The Claude Code plugin carries it; install it once from the plugin's folder (no clone needed). In PowerShell:
 
 ```powershell
-node scripts/package-extension.js --install
+$p = Get-ChildItem "$env:USERPROFILE\.claude\plugins\cache\arcwright\arcwright" | Sort-Object { [version]$_.Name } | Select-Object -Last 1; node "$($p.FullName)\scripts\package-extension.js" --install
 ```
+
+On macOS or Linux:
+
+```bash
+node "$(ls -d ~/.claude/plugins/cache/arcwright/arcwright/*/ | sort -V | tail -1)scripts/package-extension.js" --install
+```
+
+From a clone, `node scripts/package-extension.js --install` does the same.
+
+**Updates:** from version 2.3.0 the extension keeps itself current from the plugin. When Claude Code has updated the plugin and it carries a newer extension, the editor offers **Update**: one click builds it on your machine from the plugin's files (nothing is downloaded), installs it and asks to reload the window. The command `Arcwright: Update Extension from the Claude Code Plugin` checks by hand. The Live Console panel inside the editor always comes from the plugin, so it is current as soon as the plugin is.
 
 ## Usage
 
@@ -332,7 +342,7 @@ Arcwright يخلّي Claude Code هو المهندس تاع البروجي، و�
 
 **الأمان:** الـ agents المحليين ما يخرجوش من البروجي، الـ settings تاعك ما تتبدّلش من البروجي، والـ console تخدم بـ key. التفاصيل في [SECURITY.md](SECURITY.md).
 
-**في Antigravity IDE:** l'extension Arcwright تحطّلك الـ console جنب الكود، والملف يتحل وحدو كي الـ agent يبدّل فيه، والسطورة اللي تبدّلو يتلوّنو.
+**في Antigravity IDE:** l'extension Arcwright تحطّلك الـ console جنب الكود، والملف يتحل وحدو كي الـ agent يبدّل فيه، والسطورة اللي تبدّلو يتلوّنو. كي يتبدّل الـ plugin وفيه extension جديدة، Antigravity يقولّك Update: كليك واحد ويتبدّل.
 
 **التثبيت:** في Claude Code اكتب `/plugin install arcwright --marketplace Saifi-DEV-Ux/arcwright` وثبّتو للـ user باش يخدم في كامل البروجيات. إذا كان عندك Antigravity Bridged (الاسم القديم)، نحّيه قبل (شوف "Upgrading from Antigravity Bridged" الفوق). باش تزيد l'extension: `node scripts/package-extension.js --install`.
 

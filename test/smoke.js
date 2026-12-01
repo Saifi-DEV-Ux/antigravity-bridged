@@ -178,6 +178,84 @@ function pluginTests() {
   step('Claude Code plugin: manifest, marketplace, skill and server paths agree');
 }
 
+// The IDE extension updates itself from the plugin's copy: the VSIX builder, then the
+// update check against a stand-in for the editor and a fake plugin folder.
+async function extensionUpdateTests() {
+  const root = path.join(__dirname, '..');
+  const { buildVsix } = require('../scripts/vsix');
+  const extPkg = JSON.parse(fs.readFileSync(path.join(root, 'extension', 'package.json'), 'utf8'));
+  const built = buildVsix(path.join(root, 'extension'));
+  assert.equal(built.name, `arcwright-${extPkg.version}.vsix`);
+  assert.equal(built.data.readUInt32LE(0), 0x04034b50, 'a zip');
+  assert(built.data.includes(Buffer.from('extension/package.json')) && built.data.includes(Buffer.from('extension.vsixmanifest')));
+
+  // A fake home with two plugin versions: 9.1.0 lacks the VSIX builder (skipped), 9.0.0 has it.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-home-'));
+  const cache = path.join(home, '.claude', 'plugins', 'cache', 'arcwright', 'arcwright');
+  const v9 = path.join(cache, '9.0.0');
+  fs.mkdirSync(path.join(v9, 'scripts'), { recursive: true });
+  fs.copyFileSync(path.join(root, 'scripts', 'vsix.js'), path.join(v9, 'scripts', 'vsix.js'));
+  fs.cpSync(path.join(root, 'extension'), path.join(v9, 'extension'), { recursive: true });
+  fs.writeFileSync(path.join(v9, 'extension', 'package.json'), JSON.stringify({ ...extPkg, version: '9.0.0' }));
+  fs.mkdirSync(path.join(cache, '9.1.0', 'extension'), { recursive: true });
+  fs.writeFileSync(path.join(cache, '9.1.0', 'extension', 'package.json'), JSON.stringify({ ...extPkg, version: '9.1.0' }));
+
+  // A stand-in for the editor's API.
+  let calls = [], answer = 'Update';
+  const vscodeStub = {
+    window: {
+      showInformationMessage: async (msg, ...buttons) => { calls.push(['info', msg, buttons]); return / is ready for the editor/.test(msg) ? answer : undefined; },
+      showWarningMessage: async (msg) => { calls.push(['warn', msg]); },
+    },
+    commands: { executeCommand: async (...args) => { calls.push(['cmd', ...args]); } },
+    Uri: { file: (p) => ({ fsPath: p }) },
+  };
+  const Module = require('module');
+  const load = Module._load;
+  const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  Module._load = function (request, ...rest) { return request === 'vscode' ? vscodeStub : load.call(this, request, ...rest); };
+  process.env.HOME = home; process.env.USERPROFILE = home;
+  const extFile = require.resolve('../extension/extension.js');
+  delete require.cache[extFile];
+  try {
+    const { _test } = require(extFile);
+    const state = new Map();
+    const context = (version) => ({ extension: { packageJSON: { version } }, globalState: { get: (k) => state.get(k), update: async (k, v) => { state.set(k, v); } } });
+    assert.equal(_test.pluginExtension().version, '9.0.0', 'a plugin version without the builder is skipped');
+
+    await _test.checkExtensionUpdate(context('2.3.0'));
+    const offer = calls.find((c) => c[0] === 'info' && / is ready for the editor/.test(c[1]));
+    assert(offer && /Arcwright 9\.0\.0 is ready for the editor \(you have 2\.3\.0\)/.test(offer[1]) && offer[2].join() === 'Update,Later', JSON.stringify(calls));
+    const install = calls.find((c) => c[0] === 'cmd' && c[1] === 'workbench.extensions.installExtension');
+    assert(install, 'the VSIX is installed through the editor');
+    const vsix = fs.readFileSync(install[2].fsPath);
+    assert(install[2].fsPath.endsWith('arcwright-9.0.0.vsix') && vsix.includes(Buffer.from('"version":"9.0.0"')), 'the plugin\'s version is what gets installed');
+    assert(calls.some((c) => c[0] === 'info' && /9\.0\.0 is installed\. Reload the window/.test(c[1])));
+    fs.rmSync(install[2].fsPath, { force: true });
+
+    calls = []; answer = 'Later';
+    await _test.checkExtensionUpdate(context('2.3.0'));
+    assert.equal(state.get('arcwright.update.later'), '9.0.0');
+    calls = [];
+    await _test.checkExtensionUpdate(context('2.3.0'));
+    assert.equal(calls.length, 0, '"Later" skips that version');
+    await _test.checkExtensionUpdate(context('2.3.0'), true);
+    assert(calls.some((c) => / is ready for the editor/.test(c[1])), 'the command still offers it');
+
+    calls = [];
+    await _test.checkExtensionUpdate(context('9.0.0'));
+    assert.equal(calls.length, 0, 'nothing to offer when up to date');
+    await _test.checkExtensionUpdate(context('9.0.0'), true);
+    assert(calls.some((c) => /the extension is up to date \(9\.0\.0\)/.test(c[1])));
+    step('IDE extension: offers the newer version the plugin carries, builds and installs it, "Later" and up to date respected');
+  } finally {
+    Module._load = load;
+    for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    delete require.cache[extFile];
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
 // Providers: every provider has the full interface, and model ids route to the right one.
 // Update notice: the daily check against a local stand-in for GitHub, its switches, and
 // the note Claude gets once per session.
@@ -541,6 +619,7 @@ function benchTests() {
 
 (async () => {
   pluginTests();
+  await extensionUpdateTests();
   providerTests();
   if (!live) benchTests();
   const s = startServer();
