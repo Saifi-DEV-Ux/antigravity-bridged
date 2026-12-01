@@ -241,8 +241,10 @@ function loadMeta(projectDir, taskId) {
     const run = meta.runs[meta.runs.length - 1];
     const result = run && readJson(path.join(paths(projectDir).runs, `${taskId}.run${run.n}.json`));
     if (!result) {
-      meta.status = 'failed';
-      if (run) { run.status = 'failed'; run.error = 'Worker process exited without a result.'; }
+      // Stopped on purpose (cancel) is not a failure.
+      const cancelled = fs.existsSync(paths(projectDir, taskId).cancel);
+      meta.status = cancelled ? 'cancelled' : 'failed';
+      if (run) { run.status = meta.status; if (!cancelled) run.error = 'Worker process exited without a result.'; }
       writeJson(paths(projectDir, taskId).meta, meta);
     }
   }
@@ -1060,21 +1062,17 @@ function cancel(projectDir, taskId, by = 'claude') {
   if (meta.status !== 'running') return `Task ${taskId} is not running (status: ${meta.status}).`;
   fs.writeFileSync(p.cancel, new Date().toISOString());
   appendTimeline(projectDir, { actor: by, kind: 'cancel', task: taskId });
+  let stoppedWorker = false;
   for (const pid of [meta.child_pid, meta.agy_pid, meta.worker_pid].filter((p) => Number.isInteger(p) && isOurs(p))) {
     if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
     else { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
+    if (pid === meta.worker_pid) stoppedWorker = true;
   }
-  // A signal takes a moment to end a process (on Windows taskkill waits for it): give the
-  // worker up to 5 s to exit, or to record the cancellation itself.
-  const wait = new Int32Array(new SharedArrayBuffer(4));
-  for (const end = Date.now() + 5000; Date.now() < end;) {
-    const now = readJson(p.meta);
-    if (!now || now.status !== 'running' || !isAlive(now.worker_pid)) break;
-    Atomics.wait(wait, 0, 0, 100);
-  }
-  // If the worker was killed before it could record the result, record it here.
+  // The worker cannot record the result once stopped, so record it here. (On macOS and
+  // Linux a stopped process still looks alive until it is reaped, so do not wait for
+  // that.) A worker that got to record its own end first keeps it.
   const m = readJson(p.meta);
-  if (m.status === 'running' && !isAlive(m.worker_pid)) {
+  if (m.status === 'running' && (stoppedWorker || !isAlive(m.worker_pid))) {
     m.status = 'cancelled';
     const r = m.runs[m.runs.length - 1]; if (r) r.status = 'cancelled';
     delete m.worker_pid; delete m.child_pid; delete m.agy_pid;
