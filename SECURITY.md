@@ -46,7 +46,7 @@ Local models (Ollama, LM Studio and other servers) act only through Arcwright's 
 
 ### Network
 
-- Arcwright sends nothing over the network itself. Local model servers are reached on `127.0.0.1` (or the addresses you set), without following redirects. `AGB_OPENAI_API_KEY` is sent only to `AGB_OPENAI_BASE_URL`.
+- Arcwright sends nothing about you or your projects over the network. The one request of its own is the console's update check: at most once a day, a plain GET of the public `.claude-plugin/plugin.json` on GitHub, to compare version numbers (`AGB_NO_UPDATE_CHECK=1` turns it off). Local model servers are reached on `127.0.0.1` (or the addresses you set), without following redirects. `AGB_OPENAI_API_KEY` is sent only to `AGB_OPENAI_BASE_URL`.
 
 ## Limits
 

@@ -745,6 +745,8 @@ function stateDir() {
 function registryFile() {
   return process.env.AGB_REGISTRY || path.join(stateDir(), 'projects.json');
 }
+// The folder for the user's own Arcwright files (next to the registry).
+function userDir() { return path.dirname(registryFile()); }
 
 // The Live Console's key: every API call must carry it, so no other program or user on
 // the machine can read the user's code or steer agents through the console. One key per
@@ -805,7 +807,7 @@ const { findAgy, streamToTimeline } = providers.antigravity;
 module.exports = {
   resolveProject, resolveTaskId, dispatch, followup, waitFor, taskView, listTasks,
   cancel, setStatus, listModels, runWorker, findAgy,
-  activeLimits, limitFor, limitsText, availableAllowed, limitsFile,
+  activeLimits, limitFor, limitsText, availableAllowed, limitsFile, userDir,
   paths, readJson, readText, loadMeta, listTaskIds, timelineFile, appendTimeline,
   readConfig, writeConfig, listProjects, registerProject, consoleToken, newConsoleToken, readConsoleToken, tokenFile, trustedEvent, timelineKey, configFile, streamToTimeline, BRIDGE_DIR, SKIP_DIRS,
 };

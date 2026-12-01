@@ -13,6 +13,7 @@ const path = require('path');
 const bridge = require('./bridge');
 const providers = require('./providers');
 const { makeSandbox } = require('./harness');
+const updates = require('./updates');
 const pkg = require('../package.json');
 
 const PORT = Number(process.env.AGB_CONSOLE_PORT) || 4590;
@@ -306,6 +307,7 @@ const server = http.createServer(async (req, res) => {
       const limits = Object.values(bridge.activeLimits()).map((l) => ({ key: require('./limits').limitKey(l.model), kind: l.kind, until: l.until }));
       return json(res, 200, { models: await getModels(), limits });
     }
+    if (url.pathname === '/api/update') return json(res, 200, updates.status(bridge.userDir(), pkg.version));
 
     const projectDir = projectFrom(url);
     if (!projectDir) return json(res, 404, { error: 'Unknown project' });
@@ -337,3 +339,9 @@ server.on('error', (e) => {
   console.error(e); process.exit(1);
 });
 server.listen(PORT, HOST, () => console.log(`Arcwright console: http://localhost:${PORT}/?t=${TOKEN}`));
+
+// Is there a newer Arcwright? Asked at start and twice a day (GitHub is asked at most
+// once a day; see updates.js).
+const checkUpdate = () => updates.check(bridge.userDir(), pkg.version).catch(() => {});
+checkUpdate();
+setInterval(checkUpdate, 12 * 60 * 60 * 1000).unref();

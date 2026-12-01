@@ -18,6 +18,9 @@ const registry = path.join(project, '..', `agb-registry-${process.pid}.json`);
 process.env.AGB_REGISTRY = registry;
 process.env.AGB_TOKEN_FILE = `${registry}.token`;
 process.env.AGB_LIMITS_FILE = `${registry}.limits`;
+// The console's update check would ask GitHub: off for the tests, except where a test
+// turns it on against its own local server.
+process.env.AGB_NO_UPDATE_CHECK = '1';
 
 function startServer(extraEnv = {}) {
   const env = { ...process.env, AGB_NO_CONSOLE: '1', AGB_REGISTRY: registry, AGB_TOKEN_FILE: `${registry}.token`, AGB_LIMITS_FILE: `${registry}.limits`, ...extraEnv };
@@ -95,7 +98,13 @@ async function consoleTests() {
     assert(JSON.parse(r.data).tasks.length >= 3);
     r = await req('GET', `/api/stream?${qp}`);
     assert.match(r.data, /event: state/); assert.match(r.data, /event: timeline/);
-    step('console: state and live stream');
+    r = await req('GET', '/api/update', { noKey: true });
+    assert.equal(r.code, 401, 'the update notice needs the key too');
+    r = await req('GET', '/api/update');
+    const u = JSON.parse(r.data);
+    assert.equal(u.current, require('../package.json').version);
+    assert.equal(u.update_available, false, 'no notice when the check is off');
+    step('console: state and live stream (and the update notice)');
 
     // History from before the live feed is rebuilt from the task files.
     const tlFile = path.join(project, '.bridge', 'timeline.ndjson');
@@ -170,6 +179,57 @@ function pluginTests() {
 }
 
 // Providers: every provider has the full interface, and model ids route to the right one.
+// Update notice: the daily check against a local stand-in for GitHub, its switches, and
+// the note Claude gets once per session.
+async function updateTests() {
+  const updates = require('../server/updates');
+  assert(updates.newer('2.10.0', '2.9.9') && updates.newer('3.0.0', '2.99.99') && !updates.newer('2.2.0', '2.2.0') && !updates.newer('2.1.9', '2.2.0'));
+  assert(!updates.newer('9.9.9; rm -rf /', '1.0.0') && !updates.newer('<b>9</b>', '1.0.0'), 'only plain versions count');
+  assert(updates.disabled({ AGB_NO_UPDATE_CHECK: '1' }) && updates.disabled({ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }) && updates.disabled({ DISABLE_UPDATES: 'true' }));
+  assert(!updates.disabled({}) && !updates.disabled({ AGB_NO_UPDATE_CHECK: '0' }));
+
+  let hits = 0, body = JSON.stringify({ name: 'arcwright', version: '9.9.9' });
+  const http = require('http');
+  const gh = http.createServer((req, res) => { hits++; res.writeHead(200, { 'content-type': 'application/json' }); res.end(body); });
+  await new Promise((r) => gh.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${gh.address().port}/plugin.json`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-upd-'));
+  const was = process.env.AGB_NO_UPDATE_CHECK;
+  delete process.env.AGB_NO_UPDATE_CHECK;
+  try {
+    let s = await updates.check(dir, '2.2.0', { url });
+    assert.deepEqual([s.update_available, s.latest, s.current, hits], [true, '9.9.9', '2.2.0', 1]);
+    s = await updates.check(dir, '2.2.0', { url });
+    assert.equal(hits, 1, 'GitHub is asked at most once a day');
+    assert.match(updates.noticeForClaude(dir, '2.2.0'), /Arcwright 9\.9\.9 is available \(installed: 2\.2\.0\)[\s\S]*auto-update/);
+    assert.equal(updates.noticeForClaude(dir, '9.9.9'), '', 'no note when up to date');
+    body = JSON.stringify({ version: '<script>alert(1)</script>' });
+    s = await updates.check(dir, '2.2.0', { url, force: true });
+    assert.equal(s.latest, '9.9.9', 'a malformed version is ignored');
+    process.env.AGB_NO_UPDATE_CHECK = '1';
+    s = await updates.check(dir, '2.2.0', { url, force: true });
+    assert.equal(hits, 2, 'no request when turned off');
+    assert.equal(s.update_available, false);
+    step('updates: newer versions compared, GitHub asked at most once a day, malformed answers ignored, switches respected');
+
+    // Claude is told once per session (from the console's cache; the MCP server never goes online).
+    const reg = path.join(dir, 'projects.json');
+    const srv = startServer({ AGB_REGISTRY: reg, AGB_NO_UPDATE_CHECK: '' });
+    try {
+      await srv.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+      let r = await srv.call('arcwright_models', {});
+      assert.match(r.text, /Note for the user: Arcwright 9\.9\.9 is available/, r.text);
+      r = await srv.call('arcwright_models', {});
+      assert.doesNotMatch(r.text, /Note for the user/, 'only once per session');
+    } finally { srv.proc.kill(); }
+    step('updates: Claude gets one note per session to pass on to the user');
+  } finally {
+    if (was === undefined) delete process.env.AGB_NO_UPDATE_CHECK; else process.env.AGB_NO_UPDATE_CHECK = was;
+    gh.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // Usage limits: a model that runs out is marked and set aside, Claude is told to hand
 // the task to another model (never to do it itself), and the takeover starts fresh.
 async function limitTests() {
@@ -616,6 +676,7 @@ function benchTests() {
     } finally { s3.proc.kill(); }
 
     await limitTests();
+    await updateTests();
 
     // Project opened through a link (like macOS /var -> /private/var) while the agent
     // reports real paths: its files must still be credited to it.

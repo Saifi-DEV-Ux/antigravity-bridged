@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 'use strict';
 // Arcwright: MCP server (stdio, zero dependencies).
-// Claude plans and reviews; Antigravity (via its `agy` CLI) writes the code.
+// Claude plans and reviews; agents (Antigravity, or local models) write the code.
 
 const bridge = require('./bridge');
+const updates = require('./updates');
 const pkg = require('../package.json');
 
 // Worker mode: `node index.js --worker <projectDir> <taskId> <runN>`
@@ -175,6 +176,17 @@ function withSettings(text, projectDir) {
   return line ? `${text}\n\n${line}` : text;
 }
 
+// A newer Arcwright (found by the console's daily check): Claude is told once per
+// session, to pass on to the user. The MCP server itself never goes online for it.
+let updateNoted = false;
+function withUpdate(text) {
+  if (updateNoted) return text;
+  const note = updates.noticeForClaude(bridge.userDir(), pkg.version);
+  if (!note) return text;
+  updateNoted = true;
+  return `${text}\n\n${note}`;
+}
+
 function clampWait(v) {
   const n = v === undefined ? DEFAULT_WAIT : Number(v);
   return Math.min(Math.max(Number.isFinite(n) ? n : DEFAULT_WAIT, 0), MAX_WAIT);
@@ -261,7 +273,7 @@ async function callTool(name, args = {}) {
       const { projectDir, taskId } = bridge.dispatch(args);
       ensureConsole();
       await bridge.waitFor(projectDir, taskId, clampWait(args.wait_seconds));
-      return withConsoleLine(withSettings(formatTask(bridge.taskView(projectDir, taskId)), projectDir), projectDir);
+      return withUpdate(await withConsoleLine(withSettings(formatTask(bridge.taskView(projectDir, taskId)), projectDir), projectDir));
     }
     case 'arcwright_followup': {
       const { projectDir, taskId } = bridge.followup(args);
@@ -274,7 +286,7 @@ async function callTool(name, args = {}) {
       if (projectDir) bridge.registerProject(projectDir);
       const up = await ensureConsole();
       if (!up) return `Error: the console could not start on port ${CONSOLE_PORT}. Run \`node "${path.join(__dirname, 'console.js')}"\` to see why.`;
-      return `Live console: ${consoleUrl(projectDir)}`;
+      return withUpdate(`Live console: ${consoleUrl(projectDir)}`);
     }
     case 'arcwright_wait': {
       const projectDir = bridge.resolveProject(args.project_dir);
@@ -314,7 +326,7 @@ async function callTool(name, args = {}) {
       }
       const lim = bridge.limitsText(cfg.model ? {} : cfg);
       if (lim) parts.push(lim);
-      return parts.join('\n\n');
+      return withUpdate(parts.join('\n\n'));
     }
     default:
       throw new Error(`Unknown tool: ${name}`);
