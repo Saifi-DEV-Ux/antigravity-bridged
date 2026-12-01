@@ -187,6 +187,10 @@ The [benchmark](bench/README.md) runs 12 small, real coding tasks through Arcwri
 
 The first model measured is the one on the maintainer's laptop; results for other models and hardware are welcome in [bench/results](bench/results/). What this does and does not show: a 9B local model reliably handles small, precisely specified tasks in one or two files, which is the work Claude routes to small local agents. The tasks are small, so the benchmark does not measure larger work (features across many files, unclear bugs), where Antigravity's models stay the right choice. Details per task: [bench/results](bench/results/ollama_qwen3.5_9b.md). Run it on your own models with `npm run bench -- --model <id>`.
 
+## Plans with dependencies
+
+Claude can send a whole plan at once. A task given `depends_on: ["001", "002"]` waits (**Waiting** in the console) while the tasks it builds on are being done and reviewed, and starts on its own as soon as Claude approves the last of them, so every step builds on reviewed work. Tasks without dependencies run in parallel as before. A waiting task can be cancelled, and its saved settings are signed, so nothing changed in its task file can alter how it starts.
+
 ## Automatic checks
 
 Claude can give each task the commands that prove it works: its tests, a build, a linter (`checks: ["npm test"]`). Turn on **Automatic checks** in the console's agent settings, and:
@@ -276,6 +280,7 @@ Options for `dispatch` and `followup`:
 | `skip_permissions` | `false` | Let the agent run terminal commands without asking (only when you allow it) |
 | `timeout_minutes` | `30` | Hard limit for the run (1 to 240) |
 | `ignore_limit` | `false` | Use a model that reached its usage limit earlier, when you say its limit has reset |
+| `depends_on` | none | Ids of earlier tasks this one builds on (dispatch only). It waits until they are all approved, then starts on its own |
 | `checks` | none | Commands that prove the task works, e.g. `["npm test"]` or `[{"name": "build", "command": "npm run build", "timeout_seconds": 300}]` (up to 8). Run by Arcwright when automatic checks are on |
 | `auto_fix` | `1` | How many times in a row failed checks go back to the agent before Claude reviews (0 to 3) |
 | `wait_seconds` | `300` | How long the call blocks before returning `running` |
@@ -363,6 +368,8 @@ npm run test:live
 Arcwright يخلّي Claude Code هو المهندس تاع البروجي، وفريق تاع agents هو اللي يكتب الكود. Claude يخطّط، يكتب spec لكل tâche، ويعطيها لـ agent عندو اسم (كيما "Front-end engineer" ولا "Test engineer") وموديل يختارو حسب الخدمة ويقول علاش. الـ agent يقدر يكون Antigravity في الـ cloud، ولا موديل يخدم في الـ PC تاعك (Ollama، LM Studio، vLLM…) بلا ما يخرج الكود تاعك. بزاف agents يخدمو في نفس الوقت، ومن بعد Claude يراجع الكود ويجرّبو، ويطلب التصليحات حتى تولّي الخدمة مليحة.
 
 **الـ Live Console والـ map:** تشوف الهدرة كاملة لايف وكل خطوة تاع كل agent. الـ map تقدر تزومي فيها، تتحرك، وتحرّك الـ agents، وتكليكي على agent باش تشوف واش راه يدير وعلاش Claude اختار الموديل تاعو. في الـ settings تختار الموديلات اللي Claude يقدر يستعملهم، ولا موديل واحد لكامل الـ agents.
+
+**الـ plan كامل مرة وحدة:** Claude يقدر يبعث كاع الـ tâches في خطرة، وكل وحدة تستنى اللي قبلها (`depends_on`). كي يوافق Claude على اللي قبلها، Arcwright يلانسيها وحدو.
 
 **الـ checks الأوتوماتيكية:** Claude يعطي لكل tâche الـ commandes اللي يثبتو بلي خدمت (الـ tests، الـ build). كي تشعلها في الـ console، Arcwright يلانسيهم وحدو كي يكمّل الـ agent، وإذا فشلو يرجّعلو الغلطة باش يصلّحها قبل ما يشوفها Claude.
 

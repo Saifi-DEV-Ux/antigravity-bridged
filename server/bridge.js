@@ -871,17 +871,82 @@ function dispatch(opts) {
   if (!/^[\w.:/@-]{1,120}$/.test(want) || want.startsWith('-')) throw new Error(`Invalid model id "${String(want).slice(0, 60)}".`);
   checkLimit(cfg0, want, opts);
   const checkList = cleanChecks(opts.checks);
+  const deps = resolveDeps(projectDir, opts.depends_on);
   const taskId = nextTaskId(projectDir, opts.title);
   const p = paths(projectDir, taskId);
   const now = new Date().toISOString();
   const agent = typeof opts.agent === 'string' && opts.agent.trim() ? opts.agent.trim().slice(0, 40) : undefined;
   const checks = checkList && checkList.length ? { list: checkList, auto_fix: cleanAutoFix(opts.auto_fix), sig: signChecks(taskId, checkList) } : undefined;
   fs.writeFileSync(p.spec, `# ${opts.title}\n\n${opts.spec.trim()}\n`);
-  writeJson(p.meta, { id: taskId, title: opts.title, agent, status: 'created', created_at: now, updated_at: now, checks, runs: [] });
+  writeJson(p.meta, { id: taskId, title: opts.title, agent, status: 'created', created_at: now, updated_at: now, checks, depends_on: deps.length ? deps : undefined, runs: [] });
   registerProject(projectDir);
-  appendTimeline(projectDir, { actor: 'claude', kind: 'spec', task: taskId, title: opts.title, agent, text: opts.spec.trim() });
+  appendTimeline(projectDir, { actor: 'claude', kind: 'spec', task: taskId, title: opts.title, agent, text: opts.spec.trim(), depends_on: deps.length ? deps : undefined });
+  // Tasks it depends on that are not approved yet: it waits, and starts on its own once
+  // they are (so it builds on reviewed work).
+  const waiting = deps.filter((d) => depStatus(projectDir, d) !== 'approved');
+  if (waiting.length) {
+    const run = queuedOpts(opts);
+    const raw = readJson(p.meta);
+    raw.status = 'queued';
+    raw.queue = { opts: run, sig: signQueue(taskId, run) };
+    writeJson(p.meta, raw);
+    appendTimeline(projectDir, { actor: 'claude', kind: 'queued', task: taskId, depends_on: deps, waiting, model: cfg0.model || run.model });
+    return { projectDir, taskId, run: 0, queued: waiting };
+  }
   const n = startRun(projectDir, taskId, opts, 'initial');
   return { projectDir, taskId, run: n };
+}
+
+// ---------- dependencies: tasks that wait for others ----------
+
+// The ids of the tasks a new task depends on (they must exist already, so there can be
+// no cycle).
+function resolveDeps(projectDir, input) {
+  if (input === undefined || input === null) return [];
+  const list = Array.isArray(input) ? input : [input];
+  if (list.length > 20) throw new Error('A task can depend on at most 20 others.');
+  return [...new Set(list.map((d) => resolveTaskId(projectDir, String(d))))];
+}
+function depStatus(projectDir, id) {
+  try { return loadMeta(projectDir, id).status; } catch { return 'missing'; }
+}
+// The run options a queued task starts with later, signed: agents can reach the task
+// file, and must not be able to turn on commands or change the model meanwhile.
+function queuedOpts(opts) {
+  const o = {};
+  for (const k of ['model', 'model_reason', 'mode']) if (typeof opts[k] === 'string') o[k] = opts[k].slice(0, 200);
+  if (opts.skip_permissions === true) o.skip_permissions = true;
+  if (opts.ignore_limit === true) o.ignore_limit = true;
+  const t = Number(opts.timeout_minutes); if (Number.isFinite(t)) o.timeout_minutes = t;
+  return o;
+}
+function signQueue(taskId, o) {
+  return require('crypto').createHmac('sha256', timelineKey()).update(`queue\n${taskId}\n${JSON.stringify(o)}`).digest('hex');
+}
+
+// Starts every queued task whose dependencies are all approved. Returns
+// { started: [ids], failed: [{ task, error }] }.
+function startReady(projectDir) {
+  const out = { started: [], failed: [] };
+  for (const id of listTaskIds(projectDir)) {
+    let m; try { m = loadMeta(projectDir, id); } catch { continue; }
+    if (m.status !== 'queued' || !Array.isArray(m.depends_on)) continue;
+    if (!m.depends_on.every((d) => depStatus(projectDir, d) === 'approved')) continue;
+    const p = paths(projectDir, id);
+    const fail = (error) => {
+      const raw = readJson(p.meta); raw.status = 'failed'; raw.queue_error = error; raw.updated_at = new Date().toISOString(); writeJson(p.meta, raw);
+      appendTimeline(projectDir, { actor: 'claude', kind: 'unqueued', task: id, error });
+      out.failed.push({ task: id, error });
+    };
+    const q = m.queue;
+    if (!q || !q.opts || q.sig !== signQueue(id, q.opts)) { fail('Its saved run options were changed outside Arcwright, so it was not started. Dispatch it again.'); continue; }
+    try {
+      appendTimeline(projectDir, { actor: 'claude', kind: 'unqueued', task: id, depends_on: m.depends_on });
+      startRun(projectDir, id, { ...q.opts }, 'initial');
+      out.started.push(id);
+    } catch (e) { fail(`Could not start: ${e.message}`); }
+  }
+  return out;
 }
 
 function followup(opts) {
@@ -890,6 +955,7 @@ function followup(opts) {
   const taskId = resolveTaskId(projectDir, String(opts.task_id));
   const meta = loadMeta(projectDir, taskId);
   if (meta.status === 'running') throw new Error(`Task ${taskId} is still running; wait for it or cancel it first.`);
+  if (meta.status === 'queued') throw new Error(`Task ${taskId} has not started: it waits for ${(meta.depends_on || []).join(', ')} to be approved, then starts on its own. Edit its spec file instead, or cancel it and dispatch it again.`);
   // After a usage limit the task can always be taken over by another model.
   const limited = Boolean(meta.runs[meta.runs.length - 1]?.limit);
   if (!meta.conversation_id && !limited) {
@@ -926,6 +992,8 @@ function taskView(projectDir, taskId, { full = true } = {}) {
   const result = last ? readJson(path.join(p.runs, `${taskId}.run${last.n}.json`)) : null;
   const view = {
     task_id: taskId, project_dir: projectDir, title: meta.title, agent: meta.agent || null, status: meta.status,
+    depends_on: Array.isArray(meta.depends_on) ? meta.depends_on.map((d) => ({ task_id: d, status: depStatus(projectDir, d) })) : [],
+    queue_error: typeof meta.queue_error === 'string' ? meta.queue_error : undefined,
     conversation_id: meta.conversation_id || null,
     runs: meta.runs.map((r) => ({
       n: r.n, kind: r.kind, status: r.status, model: r.model || 'default', model_reason: r.model_reason, mode: r.mode,
@@ -976,13 +1044,19 @@ function listTasks(projectDir) {
   projectDir = resolveProject(projectDir);
   return listTaskIds(projectDir).map((id) => {
     let m; try { m = loadMeta(projectDir, id); } catch { return { task_id: id, title: '(malformed task file, ignored)', status: 'invalid', runs: 0 }; }
-    return { task_id: id, title: m.title, status: m.status, runs: m.runs.length, updated_at: m.updated_at };
+    return { task_id: id, title: m.title, status: m.status, runs: m.runs.length, updated_at: m.updated_at, depends_on: m.depends_on };
   });
 }
 
 function cancel(projectDir, taskId, by = 'claude') {
   const p = paths(projectDir, taskId);
   const meta = loadMeta(projectDir, taskId);
+  // A task still waiting for others is simply taken off the queue.
+  if (meta.status === 'queued') {
+    const raw = readJson(p.meta); raw.status = 'cancelled'; raw.updated_at = new Date().toISOString(); writeJson(p.meta, raw);
+    appendTimeline(projectDir, { actor: by, kind: 'cancel', task: taskId });
+    return `Task ${taskId} was waiting for other tasks; it will not start.`;
+  }
   if (meta.status !== 'running') return `Task ${taskId} is not running (status: ${meta.status}).`;
   fs.writeFileSync(p.cancel, new Date().toISOString());
   appendTimeline(projectDir, { actor: by, kind: 'cancel', task: taskId });
@@ -1131,7 +1205,7 @@ const { findAgy, streamToTimeline } = providers.antigravity;
 
 module.exports = {
   resolveProject, resolveTaskId, dispatch, followup, waitFor, taskView, listTasks,
-  cancel, setStatus, rollback, listModels, runWorker, findAgy, trackRecord, trackRecordText, projectTotals, ledgerFile,
+  cancel, setStatus, rollback, startReady, listModels, runWorker, findAgy, trackRecord, trackRecordText, projectTotals, ledgerFile,
   activeLimits, limitFor, limitsText, availableAllowed, limitsFile, userDir, SENSITIVE, cleanChecks,
   paths, readJson, readText, loadMeta, listTaskIds, timelineFile, appendTimeline,
   readConfig, writeConfig, listProjects, registerProject, consoleToken, newConsoleToken, readConsoleToken, tokenFile, trustedEvent, timelineKey, configFile, streamToTimeline, BRIDGE_DIR, SKIP_DIRS,

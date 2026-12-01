@@ -314,6 +314,57 @@ async function fixTests() {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// Tasks that depend on others: they wait, start on their own once the others are
+// approved, can be cancelled while waiting, and never start with options changed in
+// their task file.
+async function dependsTests() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-deps-'));
+  const s = startServer();
+  const metaOf = (id) => JSON.parse(fs.readFileSync(path.join(dir, '.bridge', 'tasks', `${id}.json`), 'utf8'));
+  const idOf = (text) => text.match(/^Task (\S+):/)[1];
+  try {
+    await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    const a = idOf((await s.call('arcwright_dispatch', { project_dir: dir, title: 'API', model: 'fake-model', spec: 'x', wait_seconds: 30 })).text);
+    let r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'UI', model: 'fake-model', spec: 'x', depends_on: ['1'], wait_seconds: 30 });
+    const b = idOf(r.text);
+    assert.match(r.text, /Status: queued/, r.text);
+    assert.match(r.text, new RegExp(`Depends on: ${a} \\(awaiting review\\)`), r.text);
+    assert.match(r.text, /Not started yet: it waits until every task above is approved/, r.text);
+    assert.equal(metaOf(b).runs.length, 0, 'nothing ran');
+    r = await s.call('arcwright_wait', { project_dir: dir, task_id: b, wait_seconds: 30 });
+    assert.match(r.text, /Status: queued/, 'waiting on a queued task returns at once');
+    r = await s.call('arcwright_followup', { project_dir: dir, task_id: b, message: 'x' });
+    assert(r.isError && /has not started: it waits for/.test(r.text), r.text);
+    r = await s.call('arcwright_list_tasks', { project_dir: dir });
+    assert.match(r.text, new RegExp(`${b}  \\[queued\\][^\\n]*\\(waits for ${a}\\)`), r.text);
+    r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'Nope', model: 'fake-model', spec: 'x', depends_on: ['99'], wait_seconds: 0 });
+    assert(r.isError && /99/.test(r.text), r.text);
+    step('depends_on: a task waits ("queued") for the tasks it builds on, nothing runs, follow-ups are refused');
+
+    // A queued task whose saved options were changed is never started.
+    const c = idOf((await s.call('arcwright_dispatch', { project_dir: dir, title: 'Tampered', model: 'fake-model', spec: 'x', depends_on: [a], wait_seconds: 0 })).text);
+    const cm = metaOf(c); cm.queue.opts.skip_permissions = true;
+    fs.writeFileSync(path.join(dir, '.bridge', 'tasks', `${c}.json`), JSON.stringify(cm));
+    // Cancelling a queued task takes it off the queue.
+    const d = idOf((await s.call('arcwright_dispatch', { project_dir: dir, title: 'Dropped', model: 'fake-model', spec: 'x', depends_on: [a], wait_seconds: 0 })).text);
+    r = await s.call('arcwright_cancel', { project_dir: dir, task_id: d });
+    assert.match(r.text, /was waiting for other tasks; it will not start/, r.text);
+
+    // Approving the dependency starts the waiting task.
+    r = await s.call('arcwright_review', { project_dir: dir, task_id: a, verdict: 'approved' });
+    assert.match(r.text, new RegExp(`Started now, their dependencies being approved: ${b}\\.`), r.text);
+    assert.match(r.text, new RegExp(`${c} could not start: Its saved run options were changed outside Arcwright`), r.text);
+    assert.doesNotMatch(r.text, new RegExp(`Started now[^\\n]*${d}`), 'a cancelled task stays cancelled');
+    r = await s.call('arcwright_wait', { project_dir: dir, task_id: b, wait_seconds: 30 });
+    assert.match(r.text, /Status: awaiting_review/, r.text);
+    assert.match(r.text, new RegExp(`Depends on: ${a} \\(approved\\)`), r.text);
+    assert.equal(metaOf(c).status, 'failed');
+    assert.equal(metaOf(d).status, 'cancelled');
+    step('depends_on: approving the last dependency starts the task; changed options or a cancel keep it from starting');
+  } finally { s.proc.kill(); }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 // Checkpoints in a git project: line counts and a diff range in the result, the user's
 // index untouched, rollback that leaves later edits alone, and the outcome ledger.
 async function gitTests() {
@@ -962,6 +1013,7 @@ function benchTests() {
     await fixTests();
     await checkTests();
     await gitTests();
+    await dependsTests();
 
     // Project opened through a link (like macOS /var -> /private/var) while the agent
     // reports real paths: its files must still be credited to it.

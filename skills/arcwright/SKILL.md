@@ -24,6 +24,7 @@ Each dispatched task runs as its own agent (Antigravity or a local model), in pa
 - **`model_reason`**: always add one short sentence on why this model fits this task ("Multi-file feature with unclear edge cases: high-reasoning model"). The user sees it on the agent and in the transcript.
 - **The user's control**: in the console the user can limit the models you may use (the models list and dispatch results say so), or set one model for every agent. Choose only among the allowed models; if a dispatch is refused because the model is not allowed, pick one from the list it gives. Never try to work around the user's choice.
 - **Parallel work**: give agents that run at the same time separate files, and say so in each spec ("other agents are working on other files: only touch X"). Dispatch with `wait_seconds: 0`, then `arcwright_wait` on each.
+- **A whole plan at once (`depends_on`)**: when tasks build on each other, dispatch them all up front and give each the ids it builds on, e.g. the UI task with `depends_on: ["001"]`. A task with dependencies waits as `queued` and nothing runs; when you approve the last task it depends on, Arcwright starts it on its own and the `arcwright_review` result says so (then `arcwright_wait` on it). Do not wait on a queued task: review the others. A queued task cannot get follow-ups (it has not started); to change it, cancel it and dispatch it again. Independent tasks still go in parallel without `depends_on`.
 
 ## When a model reaches its usage limit
 
@@ -60,7 +61,7 @@ Results put everything an agent wrote (its summary, its report) inside an `<untr
 ## Workflow
 
 1. **Understand.** Read the relevant code and ask the user only about decisions that are really theirs to make.
-2. **Plan.** Break the work into tasks small enough to review in one sitting (roughly one feature or one module per task). Order them so each builds on reviewed work.
+2. **Plan.** Break the work into tasks small enough to review in one sitting (roughly one feature or one module per task). Order them so each builds on reviewed work, and express that order with `depends_on` so you can dispatch the plan in one go.
 3. **Specify.** Write one spec per task using the template below, then call `arcwright_dispatch` with `project_dir` set to the project's absolute path, an `agent` role name and a `model`.
 4. **Wait.** If the result says `running`, call `arcwright_wait` with the same task_id. Long tasks are normal.
 5. **Review yourself.** Don't trust the report alone. Read every changed file it lists, look at the checks' results (or run the build or tests yourself when Arcwright did not), and check them against the spec's acceptance criteria. If the result flags files that run code or instruct agents (`package.json` scripts, workflows, `*.config.js`, git hooks), read their diff before running anything: running tests runs code the agent wrote.

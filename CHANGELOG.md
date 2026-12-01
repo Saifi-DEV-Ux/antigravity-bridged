@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.5.0 (2026-12-01)
+
+Plans with dependencies.
+
+- **`depends_on`**: `arcwright_dispatch` takes the ids of earlier tasks a new one builds on. Until they are all approved, the task waits as `queued` and nothing runs; when Claude approves the last of them, Arcwright starts it on its own and the `arcwright_review` result names it. Claude can dispatch a whole plan in order, in one go, and every step builds on reviewed work.
+- A queued task returns at once from `arcwright_wait`, refuses follow-ups (it has not started), shows what it waits for in `arcwright_list_tasks` and the result, and can be cancelled (it then never starts). Its run options are signed when it is queued, so a change to its task file (turning on commands, another model) keeps it from starting instead.
+- Console: a **Waiting** status, "Waits for 001, 002" on the task, and the queueing and release in the transcript and on the map.
+- Skill: dispatching a plan with `depends_on`.
+- Tests: queueing, release on approval, cancel while waiting, changed options, unknown ids.
+
 ## 2.4.0 (2026-12-01)
 
 Automatic checks, diffs and rollback, a track record for every model, and fixes from a review by two outside experts.

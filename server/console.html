@@ -683,7 +683,7 @@
   const offset = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   const ago = (ts) => { const s = (Date.now() - new Date(ts)) / 1000; if (!isFinite(s)) return ""; if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)} min ago`; if (s < 86400) return `${Math.floor(s / 3600)} h ago`; return `${Math.floor(s / 86400)} d ago`; };
   const tok = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n || 0));
-  const STATUS = { running: "Running", awaiting_review: "In review", approved: "Approved", changes_requested: "Changes requested", failed: "Failed", cancelled: "Stopped", created: "Queued", reverted: "Reverted" };
+  const STATUS = { running: "Running", awaiting_review: "In review", approved: "Approved", changes_requested: "Changes requested", failed: "Failed", cancelled: "Stopped", created: "Queued", reverted: "Reverted", queued: "Waiting" };
   const statusText = (s) => STATUS[s] || String(s || "").replace(/_/g, " ");
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const OPS = { add: ["A", "Added"], mod: ["M", "Modified"], del: ["D", "Deleted"] };
@@ -831,9 +831,11 @@
     if (all.length > 1 && !sel) return setNow(`${all.length} agents are working. Latest:`, { busy: true, strong: running.title });
     if (running && state.live) return setNow(state.live.text, { busy: true, since: state.live.since, strong: state.live.strong });
     if (running) return setNow("An agent is working on", { busy: true, strong: running.title });
-    const last = state.tasks[state.tasks.length - 1];
+    // A task waiting for others is not news: what matters is the review it waits for.
+    const last = [...state.tasks].reverse().find((t) => t.status !== "queued") || state.tasks[state.tasks.length - 1];
     if (!last) return setNow("Waiting for Claude to send a task", { idle: true });
-    if (last.status === "awaiting_review") return setNow("Claude is reviewing", { strong: last.title });
+    const reviewing = [...state.tasks].reverse().find((t) => t.status === "awaiting_review");
+    if (reviewing) return setNow("Claude is reviewing", { strong: reviewing.title });
     setNow(`Idle. Last task ${statusText(last.status).toLowerCase()} ${ago(last.updated_at)}:`, { idle: true, strong: last.title });
   }
   $("th-revert").addEventListener("click", async () => {
@@ -952,6 +954,7 @@
       if (last) sub.append(el("span", null, last.model === "default" ? "Default model" : last.model));
       const lines = t.runs.reduce((a, r) => [a[0] + (r.lines_added || 0), a[1] + (r.lines_removed || 0)], [0, 0]);
       if (lines[0] || lines[1]) sub.append(el("span", null, `+${lines[0]} -${lines[1]} lines`));
+      if (t.depends_on && t.depends_on.length) sub.append(el("span", null, `${t.status === "queued" ? "Waits for" : "After"} ${t.depends_on.join(", ")}`));
     }
     // Undo a finished task from its checkpoints (git projects).
     const rv = $("th-revert");
@@ -1350,6 +1353,8 @@
       return;
     }
     if (ev.kind === "cancel") { note(`stopped ${ev.task}.`, a === "user" ? "You" : "Claude"); return; }
+    if (a === "claude" && ev.kind === "queued") { note(`queued ${ev.task}: it starts once ${(ev.waiting || ev.depends_on || []).join(", ")} ${(ev.waiting || []).length === 1 ? "is" : "are"} approved.`, "Claude"); return; }
+    if (a === "claude" && ev.kind === "unqueued") { note(ev.error ? `could not start ${ev.task}: ${ev.error}` : `started ${ev.task}: ${(ev.depends_on || []).join(", ")} approved.`, "Arcwright"); return; }
     if (ev.kind === "revert" && (a === "user" || a === "claude")) {
       const n = (ev.restored || []).length + (ev.removed || []).length, kept = (ev.skipped || []).length;
       note(`reverted ${ev.task}: ${plural(n, "file")} put back${kept ? `, ${plural(kept, "file")} edited since left as they are` : ""}.`, a === "user" ? "You" : "Claude");
@@ -2277,6 +2282,12 @@
         a.state = "done"; a.caption = ok ? "Approved" : "Changes requested"; a.badge = ok ? "ok" : "warn";
         vizTick(ev, "claude", ok ? `approved the ${a.name}` : `requested changes from the ${a.name}`);
         if (go) vizSend(`c:${a.task}`, a.chanD, ok ? COLORS.ok : COLORS.warn, ok ? "Approved" : "Changes");
+      } else if (ev.kind === "queued") {
+        a.state = "idle"; a.caption = `Waiting for ${(ev.waiting || []).join(", ")}`; a.badge = null; if (ev.model) a.model = ev.model;
+        vizTick(ev, "claude", `queued the ${a.name} after ${(ev.waiting || []).join(", ")}`);
+      } else if (ev.kind === "unqueued") {
+        a.caption = ev.error ? "Could not start" : "Starting"; a.badge = ev.error ? "warn" : null;
+        vizTick(ev, "claude", ev.error ? `could not start the ${a.name}` : `released the ${a.name}`);
       } else if (ev.kind === "revert") {
         a.state = "done"; a.caption = "Reverted"; a.badge = "warn";
         vizTick(ev, "claude", `reverted the ${a.name}'s work`);
@@ -2375,7 +2386,7 @@
   function vizScope(extra) {
     if (state.selected) return [state.selected];
     const ids = new Set(activeFromEvents());
-    for (const t of state.tasks) if (["running", "awaiting_review", "changes_requested", "created"].includes(t.status)) ids.add(t.id);
+    for (const t of state.tasks) if (["running", "awaiting_review", "changes_requested", "created", "queued"].includes(t.status)) ids.add(t.id);
     if (extra) ids.add(extra);
     if (!ids.size) { const last = [...state.events].reverse().find((e) => e.task)?.task; if (last) ids.add(last); }
     return [...ids].sort().slice(-MAX_AGENTS);

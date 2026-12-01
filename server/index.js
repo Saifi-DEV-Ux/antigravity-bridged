@@ -100,6 +100,7 @@ const TOOLS = [
         title: { type: 'string', description: 'Short task title (becomes part of the task id).' },
         agent: { type: 'string', description: 'Role name of the agent you are assigning, as a specialist would be called on a team, e.g. "Front-end engineer", "Technical writer", "Test engineer". Shown to the user on the agent in the Live Console and given to Antigravity as its role. Use distinct names when agents run in parallel.' },
         spec: { type: 'string', description: 'Full task spec in Markdown. Be specific: goal, context, files to touch, step-by-step plan, constraints, acceptance checks.' },
+        depends_on: { type: 'array', items: { type: 'string' }, description: 'Ids of earlier tasks this one builds on (e.g. ["1", "002-api"]). Until they are all approved with arcwright_review, the task waits ("queued"); Arcwright then starts it on its own. Lets you dispatch a whole plan at once, in order.' },
         ...runProps,
       },
       required: ['title', 'spec'],
@@ -249,6 +250,13 @@ function formatTask(view) {
   if (view.status === 'running') {
     lines.push('The agent is still working. Call arcwright_wait with this task_id to keep waiting.');
   }
+  if (view.depends_on && view.depends_on.length) {
+    lines.push(`Depends on: ${view.depends_on.map((d) => `${oneLine(d.task_id, 80)} (${d.status.replace(/_/g, ' ')})`).join(', ')}`);
+  }
+  if (view.status === 'queued') {
+    lines.push('Not started yet: it waits until every task above is approved, then Arcwright starts it on its own (you will see it in the result of the arcwright_review that approves the last one). Do not wait on it now; carry on reviewing the others.');
+  }
+  if (view.queue_error) lines.push(`It did not start after its dependencies were approved: ${oneLine(view.queue_error, 300)}`);
   const lr = view.last_run;
   const lastRun = view.runs[view.runs.length - 1];
   if (lastRun) lines.push(`Agent: ${view.agent ? `${oneLine(view.agent, 40)}, ` : ''}model ${oneLine(lastRun.model, 120)}, mode ${oneLine(lastRun.mode, 20)}${lastRun.model_reason ? ` (why: ${oneLine(lastRun.model_reason, 200)})` : ''}`);
@@ -353,7 +361,7 @@ async function callTool(name, args = {}) {
     case 'arcwright_list_tasks': {
       const tasks = bridge.listTasks(args.project_dir);
       if (!tasks.length) return 'No bridge tasks in this project yet.';
-      const lines = tasks.map((t) => `${t.task_id}  [${t.status}]  runs:${t.runs}  ${t.title}`);
+      const lines = tasks.map((t) => `${t.task_id}  [${t.status}]  runs:${t.runs}  ${t.title}${t.status === 'queued' && t.depends_on ? `  (waits for ${t.depends_on.join(', ')})` : ''}`);
       // The work the agents did instead of Claude, for Claude's summary to the user.
       const tot = bridge.projectTotals(bridge.resolveProject(args.project_dir));
       const k = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : String(n));
@@ -368,7 +376,14 @@ async function callTool(name, args = {}) {
       const m = bridge.setStatus(projectDir, taskId, args.verdict, args.note);
       const ch = bridge.taskView(projectDir, taskId, { full: false }).last_run?.checks;
       const warn = args.verdict === 'approved' && ch && ch.state === 'failed' ? ' Note: the last checks failed; make sure that is expected.' : '';
-      return `Task ${taskId} marked ${m.status}.${warn}`;
+      const out = [`Task ${taskId} marked ${m.status}.${warn}`];
+      // An approval can release tasks that were waiting for it.
+      if (args.verdict === 'approved') {
+        const r = bridge.startReady(projectDir);
+        if (r.started.length) out.push(`Started now, their dependencies being approved: ${r.started.join(', ')}. Call arcwright_wait on ${r.started.length === 1 ? 'it' : 'each'}.`);
+        for (const f of r.failed) out.push(`${f.task} could not start: ${oneLine(f.error, 300)}`);
+      }
+      return out.join('\n');
     }
     case 'arcwright_rollback': {
       const projectDir = bridge.resolveProject(args.project_dir);

@@ -94,6 +94,7 @@ function projectState(projectDir) {
       ? fs.readdirSync(p.tasks).filter((f) => f.startsWith(`${id}.followup-`)).length : 0;
     return {
       id, title: m.title, agent: m.agent || null, status: m.status, created_at: m.created_at, updated_at: m.updated_at,
+      depends_on: Array.isArray(m.depends_on) ? m.depends_on.filter((d) => typeof d === 'string') : undefined,
       conversation_id: m.conversation_id || null, followups,
       has_report: fs.existsSync(p.report),
       runs: m.runs.map((r) => ({
