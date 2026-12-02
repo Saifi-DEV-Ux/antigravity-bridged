@@ -332,6 +332,15 @@ async function exportTests() {
     assert(!html.includes(dir) && !html.includes(dir.split(path.sep).join('/')), 'no absolute project path');
     assert(!html.includes('hello'), 'file contents are not included');
   } finally { s.proc.kill(); }
+  // A project opened through a link (macOS /var is /private/var): the real path goes too.
+  const link = `${dir}-link`;
+  fs.symlinkSync(dir, link, 'junction');
+  try {
+    const red = require('../server/export.js').redactor(link);
+    const real = fs.realpathSync.native(link);
+    assert.equal(red(path.join(real, 'app.txt')), 'app.txt');
+    assert.equal(red(path.join(link, 'app.txt')), 'app.txt');
+  } finally { fs.unlinkSync(link); }
   fs.rmSync(dir, { recursive: true, force: true });
   step('export: one HTML file with the transcript, escaped, without file contents or absolute paths');
 }

@@ -22,7 +22,9 @@ function verbOf(tool) {
 
 // Paths relative to the project (or its worktree); other absolute paths hidden.
 function redactor(projectDir, extraRoots = []) {
-  const roots = [projectDir, ...extraRoots].filter(Boolean).map((r) => path.resolve(r));
+  // Both the given path and its real one (macOS /var is /private/var), longest first.
+  const real = (r) => { try { return fs.realpathSync.native(r); } catch { return r; } };
+  const roots = [...new Set([projectDir, ...extraRoots].filter(Boolean).map((r) => path.resolve(r)).flatMap((r) => [r, real(r)]))].sort((x, y) => y.length - x.length);
   return (value) => {
     let s = String(value ?? '');
     for (const r of roots) {
