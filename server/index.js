@@ -10,8 +10,10 @@ const pkg = require('../package.json');
 // Worker mode: `node index.js --worker <projectDir> <taskId> <runN>`
 if (process.argv[2] === '--worker') {
   const [, , , projectDir, taskId, runN] = process.argv;
+  // A worker has no console: an unexpected error goes to its run's log and task file, so
+  // Claude and the user learn why the run stopped.
   bridge.runWorker(projectDir, taskId, Number(runN))
-    .catch((e) => { console.error(e); process.exitCode = 1; });
+    .catch((e) => { bridge.recordWorkerCrash(projectDir, taskId, Number(runN), e); process.exitCode = 1; });
   return;
 }
 
@@ -101,6 +103,7 @@ const TOOLS = [
         agent: { type: 'string', description: 'Role name of the agent you are assigning, as a specialist would be called on a team, e.g. "Front-end engineer", "Technical writer", "Test engineer". Shown to the user on the agent in the Live Console and given to Antigravity as its role. Use distinct names when agents run in parallel.' },
         spec: { type: 'string', description: 'Full task spec in Markdown. Be specific: goal, context, files to touch, step-by-step plan, constraints, acceptance checks.' },
         depends_on: { type: 'array', items: { type: 'string' }, description: 'Ids of earlier tasks this one builds on (e.g. ["1", "002-api"]). Until they are all approved with arcwright_review, the task waits ("queued"); Arcwright then starts it on its own. Lets you dispatch a whole plan at once, in order.' },
+        isolation: { type: 'string', enum: ['shared', 'worktree'], description: '"worktree": the agent works in its own copy of the project (a git worktree made from the project as it is now, uncommitted changes included), so agents running at the same time never touch each other\'s files and the project stays unchanged until you approve; approving merges the changes in. Needs git. "shared" (default): the agent works in the project folder itself.' },
         ...runProps,
       },
       required: ['title', 'spec'],
@@ -151,6 +154,25 @@ const TOOLS = [
         note: { type: 'string', description: 'Short review note.' },
       },
       required: ['task_id', 'verdict'],
+    },
+  },
+  {
+    name: 'arcwright_export',
+    description: 'Save one self-contained HTML file of a task: its spec, every run and step with timings, checks, your follow-ups and reviews, merges and reverts. File contents are not included and paths are relative. Returns the path of the file (in .bridge/exports/), e.g. to attach to a pull request or share with the user.',
+    inputSchema: { type: 'object', properties: { project_dir: projectProp, task_id: { type: 'string' } }, required: ['task_id'] },
+  },
+  {
+    name: 'arcwright_merge',
+    description: 'Approve a task that worked in its own copy (isolation "worktree") when the plain approval stopped on conflicts: files that both the agent and someone else changed since the task started. on_conflict "markers" writes git conflict markers in those files for you to resolve; "theirs" takes the agent\'s version (the other changes in those files are lost). Other files merge as usual. The task is then marked approved.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_dir: projectProp,
+        task_id: { type: 'string' },
+        on_conflict: { type: 'string', enum: ['markers', 'theirs'] },
+        note: { type: 'string', description: 'Short review note.' },
+      },
+      required: ['task_id', 'on_conflict'],
     },
   },
   {
@@ -257,6 +279,12 @@ function formatTask(view) {
     lines.push('Not started yet: it waits until every task above is approved, then Arcwright starts it on its own (you will see it in the result of the arcwright_review that approves the last one). Do not wait on it now; carry on reviewing the others.');
   }
   if (view.queue_error) lines.push(`It did not start after its dependencies were approved: ${oneLine(view.queue_error, 300)}`);
+  if (view.isolation === 'worktree') {
+    if (view.merged) lines.push('Worked in its own copy; its changes were merged into the project.');
+    else if (view.discarded) lines.push('Worked in its own copy, which was discarded; the project was never changed.');
+    else if (view.worktree) lines.push(`Works in its own copy: ${oneLine(view.worktree.dir, 300)} (branch ${oneLine(view.worktree.branch, 120)}). The project itself is unchanged: read the changed files in that folder, and run checks there. Approving the task (arcwright_review approved) merges its changes into the project; arcwright_rollback discards the copy.`);
+    else lines.push('Will work in its own copy (a git worktree), made when it starts.');
+  }
   const lr = view.last_run;
   const lastRun = view.runs[view.runs.length - 1];
   if (lastRun) lines.push(`Agent: ${view.agent ? `${oneLine(view.agent, 40)}, ` : ''}model ${oneLine(lastRun.model, 120)}, mode ${oneLine(lastRun.mode, 20)}${lastRun.model_reason ? ` (why: ${oneLine(lastRun.model_reason, 200)})` : ''}`);
@@ -370,15 +398,35 @@ async function callTool(name, args = {}) {
       }
       return lines.join('\n');
     }
+    case 'arcwright_merge':
     case 'arcwright_review': {
       const projectDir = bridge.resolveProject(args.project_dir);
       const taskId = bridge.resolveTaskId(projectDir, String(args.task_id));
-      const m = bridge.setStatus(projectDir, taskId, args.verdict, args.note);
-      const ch = bridge.taskView(projectDir, taskId, { full: false }).last_run?.checks;
-      const warn = args.verdict === 'approved' && ch && ch.state === 'failed' ? ' Note: the last checks failed; make sure that is expected.' : '';
-      const out = [`Task ${taskId} marked ${m.status}.${warn}`];
+      const verdict = name === 'arcwright_merge' ? 'approved' : args.verdict;
+      const view0 = bridge.taskView(projectDir, taskId, { full: false });
+      const out = [];
+      // Approving a task that worked in its own copy brings its changes into the project.
+      if (verdict === 'approved' && view0.isolation === 'worktree' && !view0.merged) {
+        const policy = name === 'arcwright_merge' && ['markers', 'theirs', 'stop'].includes(args.on_conflict) ? args.on_conflict : 'stop';
+        const mr = bridge.mergeTask(projectDir, taskId, { onConflict: policy });
+        const list = (xs) => xs.map((f) => oneLine(f, 200)).join(', ');
+        if (!mr.done) {
+          out.push(`Task ${taskId} was NOT approved yet: merging its copy into the project hit files that both the agent and someone else changed since the task started: ${list(mr.conflicts)}.`);
+          if (mr.written.length || mr.merged.length || mr.deleted.length) out.push(`Already brought in: ${list([...mr.written, ...mr.merged, ...mr.deleted])}.`);
+          out.push('Choose: arcwright_merge with on_conflict "markers" (write conflict markers in those files for you to resolve, then check them), or "theirs" (take the agent\'s version, losing the other changes), or send arcwright_followup so the agent adapts. Ask the user if unsure.');
+          return out.join('\n');
+        }
+        const brought = [...mr.written, ...mr.merged, ...mr.deleted, ...mr.markers];
+        out.push(brought.length ? `Merged into the project: ${list(brought)}${mr.merged.length ? ` (three-way merged with changes made meanwhile: ${list(mr.merged)})` : ''}.` : 'Its copy had no changes to bring in.');
+        if (mr.markers.length) out.push(`Conflict markers written in: ${list(mr.markers)}. Resolve them now.`);
+        if (mr.skipped.length) out.push(`Not written (outside the project or through a link): ${list(mr.skipped)}.`);
+      }
+      const m = bridge.setStatus(projectDir, taskId, verdict, args.note);
+      const ch = view0.last_run?.checks;
+      const warn = verdict === 'approved' && ch && ch.state === 'failed' ? ' Note: the last checks failed; make sure that is expected.' : '';
+      out.unshift(`Task ${taskId} marked ${m.status}.${warn}`);
       // An approval can release tasks that were waiting for it.
-      if (args.verdict === 'approved') {
+      if (verdict === 'approved') {
         const r = bridge.startReady(projectDir);
         if (r.started.length) out.push(`Started now, their dependencies being approved: ${r.started.join(', ')}. Call arcwright_wait on ${r.started.length === 1 ? 'it' : 'each'}.`);
         for (const f of r.failed) out.push(`${f.task} could not start: ${oneLine(f.error, 300)}`);
@@ -389,6 +437,7 @@ async function callTool(name, args = {}) {
       const projectDir = bridge.resolveProject(args.project_dir);
       const taskId = bridge.resolveTaskId(projectDir, String(args.task_id));
       const r = bridge.rollback(projectDir, taskId, { force: args.force === true });
+      if (r.discarded) return `Task ${taskId} discarded: it worked in its own copy and was never merged, so the copy was removed and the project is unchanged.`;
       const list = (xs) => xs.map((f) => oneLine(f, 200)).join(', ');
       const out = [`Task ${taskId} reverted.`];
       if (r.restored.length) out.push(`Put back: ${list(r.restored)}`);
@@ -396,6 +445,12 @@ async function callTool(name, args = {}) {
       if (r.skipped.length) out.push(`Left as they are (edited since the task finished; pass force: true to put them back too, losing those edits): ${list(r.skipped)}`);
       if (!r.restored.length && !r.removed.length && !r.skipped.length) out.push('The task changed no project files.');
       return out.join('\n');
+    }
+    case 'arcwright_export': {
+      const projectDir = bridge.resolveProject(args.project_dir);
+      const taskId = bridge.resolveTaskId(projectDir, String(args.task_id));
+      const { file } = bridge.exportTask(projectDir, taskId);
+      return `Saved ${path.relative(projectDir, file)} (${file}). It holds the task's transcript and summary, without file contents.`;
     }
     case 'arcwright_cancel': {
       const projectDir = bridge.resolveProject(args.project_dir);

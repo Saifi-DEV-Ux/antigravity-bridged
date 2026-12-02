@@ -9,6 +9,9 @@ const { spawn, spawnSync } = require('child_process');
 const providers = require('./providers');
 const limits = require('./limits');
 const checkpoints = require('./checkpoints');
+const worktrees = require('./worktrees');
+const slots = require('./slots');
+const exporter = require('./export');
 
 const BRIDGE_DIR = '.bridge';
 const SKIP_DIRS = new Set([
@@ -69,14 +72,28 @@ function resolveProject(projectDir) {
 
 // ---------- json helpers ----------
 
+// On Windows a file that another process has open at that instant cannot be replaced or
+// opened (EPERM, EACCES, EBUSY): the console, Claude's waits and the worker all read task
+// files every second, so these collisions do happen. Retry briefly instead of failing.
+const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const pause = new Int32Array(new SharedArrayBuffer(4));
+function retryBusy(fn) {
+  for (let i = 0; ; i++) {
+    try { return fn(); } catch (e) {
+      if (!BUSY.has(e.code) || i >= 40) throw e;
+      Atomics.wait(pause, 0, 0, 25 + i * 10);
+    }
+  }
+}
+
 function readJson(file, fallback = null) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+  try { return JSON.parse(retryBusy(() => fs.readFileSync(file, 'utf8'))); } catch { return fallback; }
 }
 
 function writeJson(file, data, raw) {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, raw !== undefined ? raw : JSON.stringify(data, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  retryBusy(() => fs.renameSync(tmp, file));
 }
 
 function readText(file) {
@@ -385,7 +402,7 @@ function storedChecks(taskId, stored) {
 }
 
 // Runs the task's checks in the project. Returns { state, reason?, files?, results }.
-async function runChecks(projectDir, taskId, runN, checks, changes) {
+async function runChecks(projectDir, taskId, runN, checks, changes, cwd = projectDir) {
   const p = paths(projectDir, taskId);
   if (!checks.valid) return { state: 'not_run', reason: 'changed', results: [] };
   if (!readConfig(projectDir).run_checks) return { state: 'not_run', reason: 'off', results: [] };
@@ -397,7 +414,7 @@ async function runChecks(projectDir, taskId, runN, checks, changes) {
   for (const c of checks.list) {
     if (fs.existsSync(p.cancel)) break;
     appendTimeline(projectDir, { ...tl, kind: 'check', name: c.name, command: c.command, state: 'ACTIVE' });
-    const r = await runCommand(c.command, { cwd: projectDir, timeoutMs: c.timeout_seconds * 1000 });
+    const r = await runCommand(c.command, { cwd, timeoutMs: c.timeout_seconds * 1000 });
     const passed = r.code === 0 && !r.timedOut && !r.error;
     const res = {
       name: c.name, command: c.command, passed, exit_code: r.code, timed_out: r.timedOut || undefined,
@@ -522,6 +539,25 @@ function runTotals(result) {
 
 // ---------- worker (runs detached, one per run) ----------
 
+// The worker hit an error it did not handle: note it in the run's log and mark the run
+// failed with the reason (unless it already recorded an end).
+function recordWorkerCrash(projectDir, taskId, runN, err) {
+  try {
+    const p = paths(projectDir, taskId);
+    const log = path.join(p.runs, `${taskId}.run${runN}.log`);
+    fs.mkdirSync(p.runs, { recursive: true });
+    fs.appendFileSync(log, `\n[worker error] ${err && err.stack ? err.stack : err}\n`);
+    const m = readJson(p.meta);
+    if (!m || m.status !== 'running') return;
+    const r = m.runs.find((x) => x.n === runN);
+    m.status = 'failed';
+    if (r && r.status === 'running') { r.status = 'failed'; r.error = `The worker stopped on an error: ${String(err && err.message || err).slice(0, 300)}. See ${path.relative(projectDir, log)}`; }
+    delete m.worker_pid; delete m.child_pid;
+    m.updated_at = new Date().toISOString();
+    writeJson(p.meta, m);
+  } catch { /* nothing more can be done */ }
+}
+
 async function runWorker(projectDir, taskId, runN) {
   const p = paths(projectDir, taskId);
   const resultFile = path.join(p.runs, `${taskId}.run${runN}.json`);
@@ -567,9 +603,22 @@ async function runWorker(projectDir, taskId, runN) {
   const unavailable = await provider.unavailable();
   if (unavailable) return finish({ status: 'failed', error: unavailable, duration_seconds: 0 });
 
-  const before = snapshot(projectDir);
+  // A task in its own copy works in its worktree (made at its first run); the task file,
+  // logs and timeline stay in the project.
+  let workDir = projectDir;
+  if (meta.isolation === 'worktree') {
+    let wt = readJson(p.meta).worktree;
+    if (!wt || !fs.existsSync(wt.work)) {
+      try { wt = worktrees.create(projectDir, taskId); } catch (e) { return finish({ status: 'failed', error: e.message, duration_seconds: 0 }); }
+      const m0 = readJson(p.meta); m0.worktree = wt; writeJson(p.meta, m0);
+    }
+    workDir = wt.work;
+    worktrees.syncIn(projectDir, workDir, taskId);
+  }
+
+  const before = snapshot(workDir);
   // A checkpoint of the files (git projects): real diffs, and a way back.
-  const cpBefore = checkpoints.save(projectDir, taskId, runN, 'before');
+  const cpBefore = checkpoints.save(workDir, taskId, runN, 'before');
   const log = fs.openSync(logFile, 'a');
 
   // Every provider reports as the implementer, so the console, the live map and the
@@ -583,49 +632,62 @@ async function runWorker(projectDir, taskId, runN) {
   // The agent may report a file by its real path while the project was opened through
   // a symlink or junction (macOS: /var -> /private/var), or the other way round, so
   // match against both forms of the project root.
-  let realRoot = projectDir;
-  try { realRoot = (fs.realpathSync.native || fs.realpathSync)(projectDir); } catch { /* keep as is */ }
+  let realRoot = workDir;
+  try { realRoot = (fs.realpathSync.native || fs.realpathSync)(workDir); } catch { /* keep as is */ }
   const toRel = (abs) => {
-    for (const root of [projectDir, realRoot]) {
+    for (const root of [workDir, realRoot]) {
       const r = path.relative(root, abs);
       if (r && !r.startsWith('..') && !path.isAbsolute(r)) return r.split(path.sep).join('/');
     }
     return null;
   };
   const credit = (raw) => {
-    const abs = path.resolve(projectDir, raw);
+    const abs = path.resolve(workDir, raw);
     let rel = toRel(abs);
     if (!rel) { try { rel = toRel((fs.realpathSync.native || fs.realpathSync)(abs)); } catch { /* file gone */ } }
     if (rel) touched.add(rel);
   };
 
+  // A local model server takes one run at a time (one model, one GPU): wait for its slot.
+  let release = null;
+  if (provider.name !== 'antigravity') {
+    release = await slots.acquire(path.join(userDir(), 'slots'), provider.name, {
+      onWait: () => appendTimeline(projectDir, { ...tl, kind: 'wait', server: provider.label }),
+      cancelled: () => fs.existsSync(p.cancel),
+    });
+  }
   let out;
   try {
-    out = await provider.run({
-      projectDir, taskId, runN, run, model,
-      logRel: path.relative(projectDir, logFile),
-      log: (text) => fs.writeSync(log, text),
-      emit: (ev) => appendTimeline(projectDir, { ...tl, ...ev }),
-      setPid: (pid) => { const m0 = readJson(p.meta); m0.child_pid = pid; writeJson(p.meta, m0); },
-      credit,
-    });
+    if (provider.name !== 'antigravity' && !release) {
+      out = { ok: false, error: `Stopped while waiting for ${provider.label}.`, exit_code: -1, streamed: false };
+    } else {
+      out = await provider.run({
+        projectDir: workDir, taskId, runN, run, model,
+        logRel: path.relative(projectDir, logFile),
+        log: (text) => fs.writeSync(log, text),
+        emit: (ev) => appendTimeline(projectDir, { ...tl, ...ev }),
+        setPid: (pid) => { const m0 = readJson(p.meta); m0.child_pid = pid; writeJson(p.meta, m0); },
+        credit,
+      });
+    }
   } catch (e) {
     fs.writeSync(log, `provider error: ${e.stack || e.message}\n`);
     out = { ok: false, error: `${e.message}; see ${path.relative(projectDir, logFile)}`, exit_code: -1, streamed: false };
-  }
+  } finally { if (release) release(); }
   fs.closeSync(log);
+  if (workDir !== projectDir) worktrees.syncOut(projectDir, workDir, taskId);
 
-  let changes = diffSnapshots(before, snapshot(projectDir));
+  let changes = diffSnapshots(before, snapshot(workDir));
   if (out.streamed) {
     const mine = (f) => touched.has(f) || f.startsWith(`${BRIDGE_DIR}/`) || f.startsWith('.git/');
     changes = { added: changes.added.filter(mine), modified: changes.modified.filter(mine), deleted: changes.deleted.filter(mine) };
   }
   // Files the agent wrote in folders the snapshot skips (build output, node_modules...).
   const listed = new Set([...changes.added, ...changes.modified, ...changes.deleted]);
-  for (const f of touched) if (!listed.has(f) && fs.existsSync(path.join(projectDir, f))) changes.modified.push(f);
-  const cpAfter = cpBefore ? checkpoints.save(projectDir, taskId, runN, 'after') : null;
+  for (const f of touched) if (!listed.has(f) && fs.existsSync(path.join(workDir, f))) changes.modified.push(f);
+  const cpAfter = cpBefore ? checkpoints.save(workDir, taskId, runN, 'after') : null;
   const projectFiles = [...changes.added, ...changes.modified, ...changes.deleted].filter((f) => !f.startsWith(`${BRIDGE_DIR}/`));
-  const lines = cpAfter ? checkpoints.numstat(projectDir, cpBefore, cpAfter, projectFiles) : {};
+  const lines = cpAfter ? checkpoints.numstat(workDir, cpBefore, cpAfter, projectFiles) : {};
   const checkpoint = cpBefore && cpAfter ? { before: cpBefore, after: cpAfter } : undefined;
   const cancelled = fs.existsSync(p.cancel) || readJson(p.meta)?.cancel_requested;
   const status = cancelled ? 'cancelled' : out.ok ? 'done' : 'failed';
@@ -652,7 +714,7 @@ async function runWorker(projectDir, taskId, runN) {
 
   // The task's acceptance checks, while the task is still "running" for Claude.
   const checks = status === 'done' ? storedChecks(taskId, readJson(p.meta)?.checks) : null;
-  const checkResult = checks ? await runChecks(projectDir, taskId, runN, checks, changes) : undefined;
+  const checkResult = checks ? await runChecks(projectDir, taskId, runN, checks, changes, workDir) : undefined;
   const conversation = out.conversation_id ?? run.conversation_id ?? null;
   // Failed checks go back to the same agent, up to auto_fix times in a row, before Claude
   // sees the task.
@@ -874,13 +936,16 @@ function dispatch(opts) {
   checkLimit(cfg0, want, opts);
   const checkList = cleanChecks(opts.checks);
   const deps = resolveDeps(projectDir, opts.depends_on);
+  if (opts.isolation !== undefined && opts.isolation !== null && !['worktree', 'shared'].includes(opts.isolation)) throw new Error('isolation must be "worktree" (its own copy) or "shared" (the project folder, the default).');
+  const isolation = opts.isolation === 'worktree' ? 'worktree' : undefined;
+  if (isolation && !checkpoints.repoOf(projectDir)) throw new Error('isolation "worktree" needs the project to be in a git repository. Dispatch without it, or ask the user whether to run `git init`.');
   const taskId = nextTaskId(projectDir, opts.title);
   const p = paths(projectDir, taskId);
   const now = new Date().toISOString();
   const agent = typeof opts.agent === 'string' && opts.agent.trim() ? opts.agent.trim().slice(0, 40) : undefined;
   const checks = checkList && checkList.length ? { list: checkList, auto_fix: cleanAutoFix(opts.auto_fix), sig: signChecks(taskId, checkList) } : undefined;
   fs.writeFileSync(p.spec, `# ${opts.title}\n\n${opts.spec.trim()}\n`);
-  writeJson(p.meta, { id: taskId, title: opts.title, agent, status: 'created', created_at: now, updated_at: now, checks, depends_on: deps.length ? deps : undefined, runs: [] });
+  writeJson(p.meta, { id: taskId, title: opts.title, agent, status: 'created', created_at: now, updated_at: now, checks, depends_on: deps.length ? deps : undefined, isolation, runs: [] });
   registerProject(projectDir);
   appendTimeline(projectDir, { actor: 'claude', kind: 'spec', task: taskId, title: opts.title, agent, text: opts.spec.trim(), depends_on: deps.length ? deps : undefined });
   // Tasks it depends on that are not approved yet: it waits, and starts on its own once
@@ -996,6 +1061,10 @@ function taskView(projectDir, taskId, { full = true } = {}) {
     task_id: taskId, project_dir: projectDir, title: meta.title, agent: meta.agent || null, status: meta.status,
     depends_on: Array.isArray(meta.depends_on) ? meta.depends_on.map((d) => ({ task_id: d, status: depStatus(projectDir, d) })) : [],
     queue_error: typeof meta.queue_error === 'string' ? meta.queue_error : undefined,
+    isolation: meta.isolation === 'worktree' ? 'worktree' : 'shared',
+    worktree: meta.worktree && typeof meta.worktree.work === 'string' ? { dir: meta.worktree.work, branch: meta.worktree.branch, exists: fs.existsSync(meta.worktree.work) } : undefined,
+    merged: meta.merged ? true : false,
+    discarded: meta.discarded ? true : false,
     conversation_id: meta.conversation_id || null,
     runs: meta.runs.map((r) => ({
       n: r.n, kind: r.kind, status: r.status, model: r.model || 'default', model_reason: r.model_reason, mode: r.mode,
@@ -1120,6 +1189,17 @@ function rollback(projectDir, taskId, { force = false, by = 'claude' } = {}) {
   const p = paths(projectDir, taskId);
   const meta = loadMeta(projectDir, taskId);
   if (meta.status === 'running') throw new Error(`Task ${taskId} is running; cancel it first.`);
+  // A task in its own copy that was never merged: throw the copy away; the project was
+  // never touched.
+  if (meta.isolation === 'worktree' && !meta.merged) {
+    const raw = readJson(p.meta);
+    if (raw.worktree) worktrees.remove(projectDir, raw.worktree);
+    raw.status = 'reverted'; raw.discarded = true; raw.updated_at = new Date().toISOString();
+    (raw.notes ||= []).push({ at: raw.updated_at, status: 'reverted', note: `Discarded by ${by}: its copy was removed; the project was never changed.` });
+    writeJson(p.meta, raw);
+    appendTimeline(projectDir, { actor: by === 'user' ? 'user' : 'claude', kind: 'revert', task: taskId, restored: [], removed: [], skipped: [], discarded: true });
+    return { restored: [], removed: [], skipped: [], discarded: true };
+  }
   const runs = meta.runs.filter((r) => r.checkpoint && COMMIT_ID.test(r.checkpoint.before) && COMMIT_ID.test(r.checkpoint.after));
   if (!runs.length) throw new Error(`Task ${taskId} has no checkpoint to go back to. Checkpoints are taken when the project is in a git repository (from Arcwright 2.4).`);
   const first = meta.runs.indexOf(runs[0]);
@@ -1133,6 +1213,48 @@ function rollback(projectDir, taskId, { force = false, by = 'claude' } = {}) {
   writeJson(p.meta, raw);
   appendTimeline(projectDir, { actor: by === 'user' ? 'user' : 'claude', kind: 'revert', task: taskId, restored: res.restored, removed: res.removed, skipped: res.skipped });
   return res;
+}
+
+// Brings a task's work from its own copy into the project (on approval). onConflict:
+// 'stop' (default: report files both sides changed, write nothing for them), 'markers'
+// or 'theirs'. Returns the merge result plus { done }; done is false while conflicts
+// are left, and the copy is kept for another try.
+function mergeTask(projectDir, taskId, { onConflict = 'stop', by = 'claude' } = {}) {
+  const p = paths(projectDir, taskId);
+  const meta = loadMeta(projectDir, taskId);
+  if (meta.isolation !== 'worktree') throw new Error(`Task ${taskId} works in the project folder itself: there is nothing to merge.`);
+  if (meta.merged) return { done: true, already: true, written: [], deleted: [], merged: [], conflicts: [], markers: [], skipped: [] };
+  if (meta.status === 'running' || meta.status === 'queued') throw new Error(`Task ${taskId} is ${meta.status}; wait for it first.`);
+  const wt = meta.worktree;
+  const last = [...meta.runs].reverse().find((r) => r.checkpoint && COMMIT_ID.test(r.checkpoint.after));
+  let res = { written: [], deleted: [], merged: [], conflicts: [], markers: [], skipped: [] };
+  if (wt && last && COMMIT_ID.test(wt.base)) {
+    const repo = checkpoints.repoOf(projectDir);
+    const d = checkpoints.git(repo.top, ['diff', '--name-only', '--no-renames', wt.base, last.checkpoint.after, '--', repo.prefix || '.']);
+    const files = d.ok ? d.out.split(/\r?\n/).filter(Boolean).map((f) => (f.startsWith(repo.prefix) ? f.slice(repo.prefix.length) : f)).filter((f) => !f.startsWith(`${BRIDGE_DIR}/`)) : [];
+    res = worktrees.merge(projectDir, wt.base, last.checkpoint.after, files, { onConflict });
+  }
+  const done = res.conflicts.length === 0;
+  appendTimeline(projectDir, { actor: by === 'user' ? 'user' : 'claude', kind: 'merge', task: taskId, written: res.written, merged: res.merged, deleted: res.deleted, markers: res.markers, conflicts: res.conflicts, done });
+  if (done) {
+    const raw = readJson(p.meta);
+    raw.merged = { at: new Date().toISOString(), files: [...res.written, ...res.merged, ...res.deleted, ...res.markers] };
+    writeJson(p.meta, raw);
+    if (wt) worktrees.remove(projectDir, wt);
+  }
+  return { ...res, done };
+}
+
+// One self-contained HTML file for a task (spec, runs, steps, checks, reviews), saved in
+// .bridge/exports/. File contents are never included.
+function exportTask(projectDir, taskId) {
+  const view = taskView(projectDir, taskId, { full: false });
+  const events = exporter.taskEvents(timelineFile(projectDir), taskId, (e) => trustedEvent(e));
+  const html = exporter.buildHtml({ projectDir, taskId, events, view, version: require('../package.json').version });
+  const file = path.join(paths(projectDir).root, 'exports', `${taskId}.html`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, html);
+  return { file, html };
 }
 
 // ---------- project registry (lets the console list every bridged project) ----------
@@ -1211,8 +1333,8 @@ const { findAgy, streamToTimeline } = providers.antigravity;
 
 module.exports = {
   resolveProject, resolveTaskId, dispatch, followup, waitFor, taskView, listTasks,
-  cancel, setStatus, rollback, startReady, listModels, runWorker, findAgy, trackRecord, trackRecordText, projectTotals, ledgerFile,
+  cancel, setStatus, rollback, startReady, mergeTask, exportTask, recordWorkerCrash, listModels, runWorker, findAgy, trackRecord, trackRecordText, projectTotals, ledgerFile,
   activeLimits, limitFor, limitsText, availableAllowed, limitsFile, userDir, SENSITIVE, cleanChecks,
-  paths, readJson, readText, loadMeta, listTaskIds, timelineFile, appendTimeline,
+  paths, readJson, writeJson, readText, loadMeta, listTaskIds, timelineFile, appendTimeline,
   readConfig, writeConfig, listProjects, registerProject, consoleToken, newConsoleToken, readConsoleToken, tokenFile, trustedEvent, timelineKey, configFile, streamToTimeline, BRIDGE_DIR, SKIP_DIRS,
 };

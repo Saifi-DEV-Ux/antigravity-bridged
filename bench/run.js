@@ -2,12 +2,14 @@
 // Benchmark runner: runs the 12 tasks in bench/tasks.js through the bridge, as users
 // run them, and records how a model does.
 //
-//   node bench/run.js --model ollama:qwen3.5:9b [--only 01,05] [--followups 2] [--keep]
+//   node bench/run.js --model ollama:qwen3.5:9b [--only 01,05] [--followups 2] [--keep] [--submit]
 //
 // For each task: copy the fixture to a fresh folder, dispatch the spec with the task's
 // agent role, run the acceptance check, and, when it fails, send up to --followups
 // follow-ups with the check's message (the way Claude sends concrete fixes). Results go
-// to bench/results/<model>.json and .md.
+// to bench/results/<model>__<hardware>.json and .md (a run with --only to a .partial
+// file, which the leaderboard leaves out), and bench/LEADERBOARD.md is rebuilt.
+// --submit prints a link that proposes the result for the public leaderboard.
 
 const fs = require('fs');
 const os = require('os');
@@ -17,10 +19,11 @@ const { spawnSync } = require('child_process');
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : dflt; };
 const model = opt('model');
-if (!model) { console.error('Usage: node bench/run.js --model <id> [--only 01,05] [--followups 2] [--keep]'); process.exit(2); }
+if (!model) { console.error('Usage: node bench/run.js --model <id> [--only 01,05] [--followups 2] [--keep] [--submit]'); process.exit(2); }
 const maxFollowups = Number(opt('followups', 2));
 const only = (opt('only', '') || '').split(',').filter(Boolean);
 const keep = args.includes('--keep');
+const submit = args.includes('--submit');
 const timeoutMinutes = Number(opt('timeout', 15));
 
 // Keep the bench out of the user's console and project list.
@@ -98,7 +101,10 @@ function hardware() {
   };
   const outDir = path.join(__dirname, 'results');
   fs.mkdirSync(outDir, { recursive: true });
-  const base = path.join(outDir, model.replace(/[^\w.-]+/g, '_'));
+  // One file per model and machine, so results from other hardware never overwrite these.
+  const slug = (x) => x.toLowerCase().replace(/nvidia|geforce|radeon|intel\(r\)|core\(tm\)|\(r\)|\(tm\)/g, ' ').replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+  const hw = slug(sum.hardware.split(',').slice(0, 2).join(' ')) || 'unknown';
+  const base = path.join(outDir, `${model.replace(/[^\w.-]+/g, '_')}__${hw}${only.length ? '.partial' : ''}`);
   fs.writeFileSync(`${base}.json`, `${JSON.stringify({ summary: sum, results }, null, 2)}\n`);
   const md = [
     `# ${model}`, '',
@@ -111,5 +117,15 @@ function hardware() {
   ].join('\n');
   fs.writeFileSync(`${base}.md`, md);
   console.log(`\nPassed first try ${sum.pass_first}/${n}, within follow-ups ${sum.pass}/${n}. Results: ${path.relative(process.cwd(), base)}.md`);
+  if (!only.length) {
+    require('./leaderboard').build();
+    console.log(`Leaderboard updated: ${path.relative(process.cwd(), path.join(__dirname, 'LEADERBOARD.md'))}`);
+    // A link that proposes this result on GitHub (a fork and a pull request for anyone
+    // without write access). Only the summary and per-task numbers: no code, no paths.
+    const compact = { summary: sum, results: results.map(({ note, ...r }) => r) };
+    const link = `https://github.com/Saifi-DEV-Ux/arcwright/new/main/bench/results?${new URLSearchParams({ filename: path.basename(`${base}.json`), value: `${JSON.stringify(compact, null, 1)}\n` })}`;
+    if (submit) console.log(`\nTo add this result to the public leaderboard, open this link and press "Propose new file" (it includes your GPU, CPU, RAM and OS as shown above):\n${link}`);
+    else console.log('To add it to the public leaderboard, run again with --submit for a ready-made pull-request link.');
+  }
   if (!keep) fs.rmSync(work, { recursive: true, force: true }); else console.log(`Projects kept in ${work}`);
 })().catch((e) => { console.error(e); process.exit(1); });

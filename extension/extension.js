@@ -365,6 +365,10 @@ class Tracker {
         setBusy(`${who} is working · ${title}`);
         if (cfg().get('autoOpenConsole')) openConsole(this.root, { reveal: false });
         break;
+      case 'wait':
+        setBusy(`${who}: waiting for ${ev.server} · ${title}`, `Another agent is using ${ev.server}; this one starts when it is free.`);
+        this.log(who, `waits for ${ev.server} (another agent is using it)`);
+        break;
       case 'thinking':
         setBusy(`${who}: thinking… · ${title}`);
         break;

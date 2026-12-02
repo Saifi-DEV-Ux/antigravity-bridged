@@ -15,7 +15,7 @@ Options: `--only 01,05` runs some tasks, `--followups 2` sets how many follow-up
 3. The acceptance check runs. If it fails, the bridge sends a follow-up with the check's message, the way Claude sends concrete fixes, up to `--followups` times.
 4. The result records: passed on the first try, passed within the follow-ups, follow-ups used, tool calls that failed, and time.
 
-Results go to `results/<model>.json` and `results/<model>.md`.
+Results go to `results/<model>__<hardware>.json` and `.md`, one pair per model and machine; a run with `--only` goes to a `.partial` file instead. Each full run rebuilds [LEADERBOARD.md](LEADERBOARD.md). `--submit` prints a link that proposes your result for the public leaderboard (a pull request); nothing is sent unless you open it.
 
 ## The tasks
 
