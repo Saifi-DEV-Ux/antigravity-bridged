@@ -38,8 +38,8 @@ function repoOf(projectDir) {
 }
 
 // Saves the project's files; returns the commit id, or null when it cannot.
-function save(projectDir, taskId, runN, when) {
-  if (disabled()) return null;
+function save(projectDir, taskId, runN, when, { always = false } = {}) {
+  if (disabled() && !always) return null;
   const repo = repoOf(projectDir);
   if (!repo) return null;
   const index = path.join(repo.gitDir, `arcwright-index-${process.pid}-${Date.now()}`);
@@ -49,7 +49,8 @@ function save(projectDir, taskId, runN, when) {
     const env = { GIT_INDEX_FILE: index };
     const scope = ['--', '.', ':(exclude).bridge'];
     if (!git(projectDir, ['add', '-u', ...scope], { env }).ok) return null;
-    const others = git(projectDir, ['ls-files', '-z', '--others', '--exclude-standard', ...scope]);
+    // Installed dependencies are never part of a checkpoint, even when not ignored.
+    const others = git(projectDir, ['ls-files', '-z', '--others', '--exclude-standard', ...scope, ':(exclude)node_modules', ':(exclude)**/node_modules']);
     if (others.ok && others.out) {
       const files = others.out.split('\0').filter(Boolean).filter((f) => {
         try { return fs.statSync(path.join(projectDir, f)).size <= MAX_UNTRACKED_BYTES; } catch { return false; }
@@ -93,14 +94,12 @@ function blobAt(repo, commit, file) {
 
 // Puts files back as they were at `base`. A file that changed after `latest` (someone
 // edited it since the task) is skipped unless force. Returns { restored, removed, skipped }.
-function restore(projectDir, base, latest, files, { force = false } = {}) {
-  const repo = repoOf(projectDir);
-  if (!repo) throw new Error('Rollback needs the project to be in a git repository.');
-  const out = { restored: [], removed: [], skipped: [] };
+// A check for files Arcwright may write in a project: inside it, outside .bridge and
+// .git, never through a link.
+function writableIn(projectDir) {
   const real = (p) => (fs.realpathSync.native || fs.realpathSync)(p);
   const root = real(projectDir);
-  // Only files inside the project, outside .bridge and .git, never through a link.
-  const inside = (abs) => {
+  return (abs) => {
     const rel = path.relative(projectDir, abs);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
     const top = rel.split(path.sep)[0].toLowerCase();
@@ -111,6 +110,13 @@ function restore(projectDir, base, latest, files, { force = false } = {}) {
     const r = path.relative(root, real(dir));
     return !r.startsWith('..') && !path.isAbsolute(r);
   };
+}
+
+function restore(projectDir, base, latest, files, { force = false } = {}) {
+  const repo = repoOf(projectDir);
+  if (!repo) throw new Error('Rollback needs the project to be in a git repository.');
+  const out = { restored: [], removed: [], skipped: [] };
+  const inside = writableIn(projectDir);
   for (const f of files) {
     const abs = path.join(projectDir, f);
     if (typeof f !== 'string' || !inside(abs)) { out.skipped.push(String(f)); continue; }
@@ -135,4 +141,4 @@ function restore(projectDir, base, latest, files, { force = false } = {}) {
   return out;
 }
 
-module.exports = { save, numstat, restore, repoOf, disabled };
+module.exports = { save, numstat, restore, repoOf, disabled, git, blobAt, writableIn };

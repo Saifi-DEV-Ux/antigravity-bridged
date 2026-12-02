@@ -5,7 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { runAgent } = require('../harness');
+const { runAgent, projectMap } = require('../harness');
 
 function messagesFile(projectDir, taskId) {
   return path.join(projectDir, '.bridge', 'runs', `${taskId}.messages.json`);
@@ -30,12 +30,15 @@ function makeRun(name, endpoint) {
     const controller = new AbortController();
     const timeoutMs = r.timeout_minutes * 60 * 1000;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // A fresh conversation starts with a map of the project, so the model spends its
+    // steps on the task rather than on finding its way around.
+    const map = !history.length && !process.env.AGB_NO_PROJECT_MAP ? projectMap(projectDir) : '';
     const out = await runAgent({
       ...ep,
       model,
       projectDir,
       taskId,
-      prompt: r.prompt,
+      prompt: map ? `${r.prompt}\n\n${map}` : r.prompt,
       history,
       readOnly: r.mode === 'plan',
       allowCommands: Boolean(r.skip_permissions),

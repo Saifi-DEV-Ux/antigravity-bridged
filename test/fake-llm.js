@@ -103,7 +103,8 @@ function start(port = 0) {
       }
       if (req.method === 'GET' && req.url === '/v1/models') return send({ data: [{ id: 'fake-coder' }, { id: 'fake-text' }, { id: 'nomic-embed-text' }] });
       if (req.method === 'POST' && (req.url === '/api/chat' || req.url === '/v1/chat/completions')) {
-        seen.push({ url: req.url, model: json.model, options: json.options, tools: (json.tools || []).map((t) => t.function.name) });
+        const firstUser = (json.messages || []).find((m) => m.role === 'user');
+        seen.push({ url: req.url, model: json.model, options: json.options, tools: (json.tools || []).map((t) => t.function.name), prompt: firstUser ? String(firstUser.content) : '' });
         // A server whose model has no tool calling refuses tool definitions, like many do.
         if (json.model === 'fake-text' && json.tools && req.url === '/v1/chat/completions') {
           return send({ error: { message: 'This model does not support tools' } }, 400);

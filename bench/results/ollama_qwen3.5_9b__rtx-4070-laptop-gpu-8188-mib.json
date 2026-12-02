@@ -1,16 +1,16 @@
 {
   "summary": {
     "model": "ollama:qwen3.5:9b",
-    "date": "2026-12-01",
+    "date": "2026-12-02",
     "hardware": "NVIDIA GeForce RTX 4070 Laptop GPU, 8188 MiB, 13th Gen Intel(R) Core(TM) i9-13900HX, 64 GB RAM, win32",
     "tasks": 12,
     "max_followups": 2,
-    "pass_first": 11,
+    "pass_first": 12,
     "pass": 12,
-    "followups": 1,
-    "tool_errors": 9,
-    "median_seconds": 69,
-    "total_minutes": 42
+    "followups": 0,
+    "tool_errors": 6,
+    "median_seconds": 62,
+    "total_minutes": 16
   },
   "results": [
     {
@@ -19,8 +19,8 @@
       "pass_first": true,
       "pass": true,
       "followups": 0,
-      "tool_errors": 2,
-      "seconds": 69,
+      "tool_errors": 1,
+      "seconds": 62,
       "status": "awaiting_review",
       "note": null
     },
@@ -31,7 +31,7 @@
       "pass": true,
       "followups": 0,
       "tool_errors": 0,
-      "seconds": 51,
+      "seconds": 56,
       "status": "awaiting_review",
       "note": null
     },
@@ -42,7 +42,7 @@
       "pass": true,
       "followups": 0,
       "tool_errors": 1,
-      "seconds": 59,
+      "seconds": 54,
       "status": "awaiting_review",
       "note": null
     },
@@ -53,7 +53,7 @@
       "pass": true,
       "followups": 0,
       "tool_errors": 0,
-      "seconds": 158,
+      "seconds": 53,
       "status": "awaiting_review",
       "note": null
     },
@@ -64,7 +64,7 @@
       "pass": true,
       "followups": 0,
       "tool_errors": 0,
-      "seconds": 47,
+      "seconds": 39,
       "status": "awaiting_review",
       "note": null
     },
@@ -75,7 +75,7 @@
       "pass": true,
       "followups": 0,
       "tool_errors": 1,
-      "seconds": 169,
+      "seconds": 148,
       "status": "awaiting_review",
       "note": null
     },
@@ -85,8 +85,8 @@
       "pass_first": true,
       "pass": true,
       "followups": 0,
-      "tool_errors": 1,
-      "seconds": 68,
+      "tool_errors": 2,
+      "seconds": 75,
       "status": "awaiting_review",
       "note": null
     },
@@ -97,7 +97,7 @@
       "pass": true,
       "followups": 0,
       "tool_errors": 0,
-      "seconds": 41,
+      "seconds": 53,
       "status": "awaiting_review",
       "note": null
     },
@@ -107,8 +107,8 @@
       "pass_first": true,
       "pass": true,
       "followups": 0,
-      "tool_errors": 1,
-      "seconds": 81,
+      "tool_errors": 0,
+      "seconds": 128,
       "status": "awaiting_review",
       "note": null
     },
@@ -119,7 +119,7 @@
       "pass": true,
       "followups": 0,
       "tool_errors": 0,
-      "seconds": 53,
+      "seconds": 60,
       "status": "awaiting_review",
       "note": null
     },
@@ -130,19 +130,19 @@
       "pass": true,
       "followups": 0,
       "tool_errors": 1,
-      "seconds": 243,
+      "seconds": 74,
       "status": "awaiting_review",
       "note": null
     },
     {
       "id": "12-implement-from-spec",
       "title": "Implement a function from a specification",
-      "pass_first": false,
+      "pass_first": true,
       "pass": true,
-      "followups": 1,
-      "tool_errors": 2,
-      "seconds": 1476,
-      "status": "running",
+      "followups": 0,
+      "tool_errors": 0,
+      "seconds": 163,
+      "status": "awaiting_review",
       "note": null
     }
   ]

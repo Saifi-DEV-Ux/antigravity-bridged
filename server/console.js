@@ -95,6 +95,8 @@ function projectState(projectDir) {
     return {
       id, title: m.title, agent: m.agent || null, status: m.status, created_at: m.created_at, updated_at: m.updated_at,
       depends_on: Array.isArray(m.depends_on) ? m.depends_on.filter((d) => typeof d === 'string') : undefined,
+      queued_model: m.queue && m.queue.opts && typeof m.queue.opts.model === 'string' ? m.queue.opts.model : undefined,
+      isolation: m.isolation === 'worktree' ? 'worktree' : undefined, merged: m.merged ? true : undefined, discarded: m.discarded ? true : undefined,
       conversation_id: m.conversation_id || null, followups,
       has_report: fs.existsSync(p.report),
       runs: m.runs.map((r) => ({
@@ -336,6 +338,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/config') {
       const body = await readBody(req);
       return json(res, 200, { config: bridge.writeConfig(projectDir, body) });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/export') {
+      const id = bridge.resolveTaskId(projectDir, String(url.searchParams.get('task') || ''));
+      const { html } = bridge.exportTask(projectDir, id);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': `attachment; filename="${id}.html"`, 'Cache-Control': 'no-store' });
+      return res.end(html);
     }
     if (req.method === 'POST' && url.pathname === '/api/revert') {
       const body = await readBody(req);

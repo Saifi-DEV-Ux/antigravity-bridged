@@ -173,6 +173,21 @@
   section.center.maponly { display: flex; flex-direction: column; overflow: hidden; }
   section.center.maponly .taskbar { position: static; flex: none; }
   .mapview { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  /* Plan board: every task by where it stands, with what it waits for. */
+  .planview { flex: 1; min-height: 0; overflow: auto; padding: 18px 28px 40px; }
+  .planview[hidden] { display: none; }
+  .board { display: grid; grid-template-columns: repeat(5, minmax(170px, 1fr)); gap: 14px; align-items: start; }
+  .pcol h3 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--text-2); display: flex; gap: 6px; }
+  .pcol h3 .n { color: var(--text-3); font-weight: 400; }
+  .pcard { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 11px; margin-bottom: 8px; color: inherit; }
+  .pcard:hover { border-color: var(--line-strong); }
+  .pcard .t { font-weight: 600; font-size: 13px; display: block; overflow-wrap: anywhere; }
+  .pcard .m { color: var(--text-3); font-size: 12px; display: block; margin-top: 2px; overflow-wrap: anywhere; }
+  .pcard .dep { display: inline-block; margin: 6px 6px 0 0; font-size: 11.5px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--line-strong); color: var(--text-2); }
+  .pcard .dep.ok { color: var(--ok); border-color: currentColor; }
+  .pcol .empty, .board > .empty { color: var(--text-3); font-size: 12px; padding: 6px 0; margin: 0; }
+  @media (max-width: 1180px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 640px) { .board { grid-template-columns: minmax(0, 1fr); } .planview { padding: 14px; } }
   .mapbar { display: flex; align-items: center; gap: 12px; padding: 12px 28px 4px; flex-wrap: wrap; min-height: 44px; }
   .mapmode { font-size: 12px; font-weight: 600; color: var(--text-3); border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
   .mapmode.live { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
@@ -470,15 +485,19 @@
 
   <section class="center" id="center" aria-labelledby="th-title">
     <div class="taskbar" id="taskbar">
-      <div class="titlerow"><h1 id="th-title">All activity</h1><span id="th-chip"></span><button class="hbtn revert" id="th-revert" type="button" hidden title="Put back the files this task changed, as they were before it">Revert task</button></div>
+      <div class="titlerow"><h1 id="th-title">All activity</h1><span id="th-chip"></span><button class="hbtn revert" id="th-export" type="button" hidden title="Download this task's transcript and summary as one HTML file (no file contents)">Export</button><button class="hbtn revert" id="th-revert" type="button" hidden title="Put back the files this task changed, as they were before it">Revert task</button></div>
       <div class="sub" id="th-sub"></div>
       <ol class="stepper" id="stepper" aria-label="Progress" hidden></ol>
       <div class="tabs" role="tablist" aria-label="View">
         <button type="button" role="tab" id="tab-transcript" aria-controls="feed" aria-selected="true">Transcript</button>
         <button type="button" role="tab" id="tab-map" aria-controls="mapview" aria-selected="false" tabindex="-1">Live map</button>
+        <button type="button" role="tab" id="tab-plan" aria-controls="planview" aria-selected="false" tabindex="-1">Plan</button>
       </div>
     </div>
     <div class="feed" id="feed" role="log" aria-live="off" aria-label="Transcript"></div>
+    <div class="planview" id="planview" role="tabpanel" aria-labelledby="tab-plan" hidden>
+      <div class="board" id="board"></div>
+    </div>
     <div class="mapview" id="mapview" role="tabpanel" aria-labelledby="tab-map" hidden>
       <div class="mapbar">
         <span class="mapmode" id="map-mode">Idle</span>
@@ -838,6 +857,16 @@
     if (reviewing) return setNow("Claude is reviewing", { strong: reviewing.title });
     setNow(`Idle. Last task ${statusText(last.status).toLowerCase()} ${ago(last.updated_at)}:`, { idle: true, strong: last.title });
   }
+  $("th-export").addEventListener("click", async () => {
+    const task = $("th-export").dataset.task; if (!task) return;
+    try {
+      const r = await fetch(`/api/export?${q()}&task=${encodeURIComponent(task)}`, { headers: { "X-AGB-Token": consoleKey } });
+      if (!r.ok) throw new Error(`Export failed (${r.status})`);
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement("a"); a.href = url; a.download = `${task}.html`; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { alert(e.message); }
+  });
   $("th-revert").addEventListener("click", async () => {
     const task = $("th-revert").dataset.task; if (!task) return;
     if (!confirm("Revert this task? The files it changed go back to how they were before it started. Files edited since it finished are left as they are.")) return;
@@ -863,7 +892,7 @@
       state.lastStatus.set(t.id, t.status);
     }
     state.tasks = s.tasks; state.config = s.config || {};
-    renderTasks(); renderConfig(); renderHead(); renderStats(); renderDocs(); renderNow();
+    renderTasks(); renderConfig(); renderHead(); renderStats(); renderDocs(); renderNow(); renderPlan();
   }
 
   function statusIcon(status) {
@@ -954,12 +983,20 @@
       if (last) sub.append(el("span", null, last.model === "default" ? "Default model" : last.model));
       const lines = t.runs.reduce((a, r) => [a[0] + (r.lines_added || 0), a[1] + (r.lines_removed || 0)], [0, 0]);
       if (lines[0] || lines[1]) sub.append(el("span", null, `+${lines[0]} -${lines[1]} lines`));
+      if (t.isolation === "worktree") {
+        const s = el("span", null, t.merged ? "Own copy, merged" : t.discarded ? "Own copy, discarded" : "Own copy");
+        s.title = t.merged ? "Worked in its own copy of the project; its changes were merged in when Claude approved it." : "Works in its own copy of the project (a git worktree). Your project is unchanged until Claude approves the task.";
+        sub.append(s);
+      }
       if (t.depends_on && t.depends_on.length) sub.append(el("span", null, `${t.status === "queued" ? "Waits for" : "After"} ${t.depends_on.join(", ")}`));
     }
     // Undo a finished task from its checkpoints (git projects).
     const rv = $("th-revert");
     rv.hidden = !(t && t.status !== "running" && t.status !== "reverted" && t.runs.some((r) => r.has_checkpoint));
     rv.dataset.task = t ? t.id : "";
+    const ex = $("th-export");
+    ex.hidden = !(t && t.runs.length);
+    ex.dataset.task = t ? t.id : "";
     if (t) {
       /* the task's sub line is done */
     } else {
@@ -1355,6 +1392,12 @@
     if (ev.kind === "cancel") { note(`stopped ${ev.task}.`, a === "user" ? "You" : "Claude"); return; }
     if (a === "claude" && ev.kind === "queued") { note(`queued ${ev.task}: it starts once ${(ev.waiting || ev.depends_on || []).join(", ")} ${(ev.waiting || []).length === 1 ? "is" : "are"} approved.`, "Claude"); return; }
     if (a === "claude" && ev.kind === "unqueued") { note(ev.error ? `could not start ${ev.task}: ${ev.error}` : `started ${ev.task}: ${(ev.depends_on || []).join(", ")} approved.`, "Arcwright"); return; }
+    if (ev.kind === "merge" && (a === "user" || a === "claude")) {
+      const n = (ev.written || []).length + (ev.merged || []).length + (ev.deleted || []).length + (ev.markers || []).length;
+      note(ev.done ? `merged ${ev.task} into the project: ${plural(n, "file")}${(ev.merged || []).length ? `, ${plural(ev.merged.length, "file")} combined with changes made meanwhile` : ""}.` : `could not merge ${ev.task} yet: ${(ev.conflicts || []).join(", ")} changed on both sides.`, a === "user" ? "You" : "Claude");
+      return;
+    }
+    if (ev.kind === "revert" && ev.discarded && (a === "user" || a === "claude")) { note(`discarded ${ev.task}'s copy; the project was never changed.`, a === "user" ? "You" : "Claude"); return; }
     if (ev.kind === "revert" && (a === "user" || a === "claude")) {
       const n = (ev.restored || []).length + (ev.removed || []).length, kept = (ev.skipped || []).length;
       note(`reverted ${ev.task}: ${plural(n, "file")} put back${kept ? `, ${plural(kept, "file")} edited since left as they are` : ""}.`, a === "user" ? "You" : "Claude");
@@ -1456,7 +1499,17 @@
         }
         return;
       }
+      case "wait": {
+        // Another agent is using the local model: this one starts when it is free.
+        const row = el("div", "row live");
+        row.append(el("span", "off", off()), el("span", "ic"), el("span", "what", `Waiting for ${ev.server}: another agent is using it`), el("span", "d"));
+        row.querySelector(".ic").append(el("span", "ring"));
+        r.log.append(row);
+        r.waitRow = row;
+        return;
+      }
       case "thinking": {
+        if (r.waitRow) { r.waitRow.classList.remove("live"); r.waitRow.querySelector(".ic").replaceChildren(icon("check")); r.waitRow = null; }
         if ((ev.duration || 0) < 8) return; // short pauses are noise
         const row = el("div", "row think");
         const what = el("span", "what"); what.append(el("span", "verb", "Thought"));
@@ -2317,6 +2370,10 @@
         if (viz.claude.state !== "think" || ev.takeover_from) viz.claude = { state: "", caption: "Waiting for results", badge: null };
         vizTick(ev, "agy", ev.takeover_from ? `took over from ${modelName(ev.takeover_from)} on ${modelName(ev.model)}` : `${ev.run > 1 ? `started fix ${ev.run - 1}` : "started"} on ${modelName(ev.model)}`, a.name);
         break;
+      case "wait":
+        a.caption = `Waiting for ${ev.server}`;
+        vizTick(ev, "agy", `waits for ${ev.server} (another agent is using it)`, a.name);
+        break;
       case "thinking":
         if (a.state === "busy") a.caption = `Thought for ${dur(ev.duration)}`;
         break;
@@ -2473,20 +2530,59 @@
     vizHeader();
   }
 
-  function vizShow(on) {
-    viz.on = on;
-    $("tab-transcript").setAttribute("aria-selected", String(!on)); $("tab-map").setAttribute("aria-selected", String(on));
-    $("tab-transcript").tabIndex = on ? -1 : 0; $("tab-map").tabIndex = on ? 0 : -1;
-    $("feed").hidden = on; $("mapview").hidden = !on; $("jump").hidden = true;
-    $("center").classList.toggle("maponly", on);
-    const u = new URLSearchParams(location.search); if (on) u.set("view", "map"); else u.delete("view"); history.replaceState(null, "", `/?${u}`);
-    if (on) requestAnimationFrame(() => { viz.g = null; vizRebuild(); });
+  // Three views: the transcript, the live map and the plan board.
+  const VIEWS = ["transcript", "map", "plan"];
+  let view = "transcript";
+  function showView(v) {
+    view = v; viz.on = v === "map";
+    for (const k of VIEWS) { const tab = $(`tab-${k}`); tab.setAttribute("aria-selected", String(k === v)); tab.tabIndex = k === v ? 0 : -1; }
+    $("feed").hidden = v !== "transcript"; $("mapview").hidden = v !== "map"; $("planview").hidden = v !== "plan"; $("jump").hidden = true;
+    $("center").classList.toggle("maponly", v !== "transcript");
+    const u = new URLSearchParams(location.search); if (v === "transcript") u.delete("view"); else u.set("view", v); history.replaceState(null, "", `/?${u}`);
+    if (v === "map") requestAnimationFrame(() => { viz.g = null; vizRebuild(); });
+    if (v === "plan") renderPlan();
   }
-  $("tab-transcript").addEventListener("click", () => vizShow(false));
-  $("tab-map").addEventListener("click", () => vizShow(true));
+  function vizShow(on) { showView(on ? "map" : "transcript"); }
+  for (const k of VIEWS) $(`tab-${k}`).addEventListener("click", () => showView(k));
   document.querySelector(".tabs").addEventListener("keydown", (e) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const next = !viz.on; vizShow(next); (next ? $("tab-map") : $("tab-transcript")).focus();
+    const next = VIEWS[(VIEWS.indexOf(view) + (e.key === "ArrowRight" ? 1 : VIEWS.length - 1)) % VIEWS.length];
+    showView(next); $(`tab-${next}`).focus();
+  });
+
+  // The plan board: every task in a column by where it stands, with what it waits for.
+  const PLAN = [
+    ["Waiting", (t) => t.status === "queued" || t.status === "created"],
+    ["Working", (t) => t.status === "running"],
+    ["In review", (t) => t.status === "awaiting_review" || t.status === "changes_requested"],
+    ["Done", (t) => t.status === "approved"],
+    ["Stopped", (t) => ["failed", "cancelled", "reverted"].includes(t.status)],
+  ];
+  function renderPlan() {
+    if (view !== "plan") return;
+    const byId = new Map(state.tasks.map((t) => [t.id, t]));
+    const board = $("board"); board.replaceChildren();
+    if (!state.tasks.length) { board.append(el("p", "empty", "No tasks yet. When Claude sends a plan, its tasks show here.")); return; }
+    for (const [name, test] of PLAN) {
+      const list = state.tasks.filter(test);
+      const col = el("section", "pcol");
+      const h = el("h3"); h.append(document.createTextNode(name), el("span", "n", String(list.length))); col.append(h);
+      if (!list.length) col.append(el("p", "empty", "None"));
+      for (const t of list) {
+        const c = el("button", "pcard"); c.type = "button"; c.dataset.key = t.id;
+        const last = t.runs[t.runs.length - 1];
+        c.append(el("span", "t", t.title), el("span", "m", [t.agent || "Agent", last ? last.model : t.queued_model || null, t.isolation === "worktree" ? "own copy" : null].filter(Boolean).join(", ")));
+        for (const d of t.depends_on || []) { const dt = byId.get(d); c.append(el("span", `dep${dt && dt.status === "approved" ? " ok" : ""}`, `after ${d}`)); }
+        col.append(c);
+      }
+      board.append(col);
+    }
+  }
+  $("board").addEventListener("click", (e) => {
+    const c = e.target.closest(".pcard"); if (!c) return;
+    state.selected = c.dataset.key;
+    renderTasks(); renderHead(); renderStats(); renderDocs(); rebuildFeed();
+    showView("transcript");
   });
   $("map-replay").addEventListener("click", vizReplay);
   document.querySelector(".speed").addEventListener("click", (e) => {
@@ -2531,6 +2627,7 @@
   loadModels();
   loadUpdate();
   if (params.get("view") === "map") vizShow(true);
+  if (params.get("view") === "plan") showView("plan");
   loadProjects().catch((e) => { setNow(e.message, { idle: true }); });
 })();
 </script>

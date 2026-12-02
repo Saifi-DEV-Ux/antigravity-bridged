@@ -314,6 +314,182 @@ async function fixTests() {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// Session export: one HTML file with the task's transcript, no file contents, no
+// absolute paths.
+async function exportTests() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-export-'));
+  const s = startServer();
+  try {
+    await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    let r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'Export me', agent: 'Writer', model: 'fake-model', spec: 'Write the <intro> & more.', wait_seconds: 30 });
+    const id = r.text.match(/^Task (\S+):/)[1];
+    r = await s.call('arcwright_export', { project_dir: dir, task_id: id });
+    assert.match(r.text, new RegExp(`Saved \\.bridge[\\\\/]exports[\\\\/]${id}\\.html`), r.text);
+    const html = fs.readFileSync(path.join(dir, '.bridge', 'exports', `${id}.html`), 'utf8');
+    assert.match(html, /<title>Export me \(Arcwright\)<\/title>/);
+    assert.match(html, /Write the &lt;intro&gt; &amp; more\./, 'text is escaped');
+    assert.match(html, /Wrote <code>app\.txt<\/code>/, html.slice(0, 2000));
+    assert(!html.includes(dir) && !html.includes(dir.split(path.sep).join('/')), 'no absolute project path');
+    assert(!html.includes('hello'), 'file contents are not included');
+  } finally { s.proc.kill(); }
+  // A project opened through a link (macOS /var is /private/var): the real path goes too.
+  const link = `${dir}-link`;
+  fs.symlinkSync(dir, link, 'junction');
+  try {
+    const red = require('../server/export.js').redactor(link);
+    const real = fs.realpathSync.native(link);
+    assert.equal(red(path.join(real, 'app.txt')), 'app.txt');
+    assert.equal(red(path.join(link, 'app.txt')), 'app.txt');
+  } finally { fs.unlinkSync(link); }
+  fs.rmSync(dir, { recursive: true, force: true });
+  step('export: one HTML file with the transcript, escaped, without file contents or absolute paths');
+}
+
+// A local model server takes one run at a time; the project map for local agents; the
+// benchmark leaderboard.
+async function localQueueTests() {
+  const slots = require('../server/slots');
+  const sd = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-slots-'));
+  const r1 = await slots.acquire(sd, 'ollama');
+  let waited = false;
+  const p2 = slots.acquire(sd, 'ollama', { onWait: () => { waited = true; }, pollMs: 50 });
+  await new Promise((res) => setTimeout(res, 200));
+  assert(waited, 'a second run waits while the server is busy');
+  r1();
+  const r2 = await p2; assert.equal(typeof r2, 'function'); r2();
+  fs.writeFileSync(path.join(sd, 'ollama-0.lock'), JSON.stringify({ pid: 2 ** 22 + 12345, at: Date.now() }));
+  const r3 = await slots.acquire(sd, 'ollama', { pollMs: 50 }); assert.equal(typeof r3, 'function', 'a slot held by a dead process is taken back'); r3();
+  assert.equal(slots.limitFor('ollama'), 1); assert.equal(slots.limitFor('openai'), 4);
+  fs.rmSync(sd, { recursive: true, force: true });
+  step('local queue: one run at a time per local server, released and stale slots taken back');
+
+  // End to end: a run waits for a busy Ollama, shows it, and starts when it is free.
+  const fake = await require('./fake-llm').start();
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-queue-'));
+  const lock = path.join(path.dirname(registry), 'slots', 'ollama-0.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now() })); // "another agent" holds it
+  const s = startServer({ OLLAMA_HOST: `http://127.0.0.1:${fake.port}` });
+  try {
+    await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    let r = await s.call('arcwright_dispatch', { project_dir: proj, title: 'Queued', model: 'ollama:fake-coder', spec: 'Create hello.txt.', wait_seconds: 3 });
+    assert.match(r.text, /Status: running/, r.text);
+    const id = r.text.match(/^Task (\S+):/)[1];
+    const tl = () => fs.readFileSync(path.join(proj, '.bridge', 'timeline.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.task === id);
+    assert(tl().some((e) => e.kind === 'wait' && /^Ollama/.test(e.server)), 'the wait shows in the live timeline');
+    assert(!fake.seen.some((x) => x.url === '/api/chat'), 'nothing was sent to the busy server');
+    fs.rmSync(lock, { force: true });
+    r = await s.call('arcwright_wait', { project_dir: proj, task_id: id, wait_seconds: 60 });
+    assert.match(r.text, /Status: awaiting_review/, r.text);
+    step('local queue: a run waits for a busy local server, shows it live, and starts once it is free');
+  } finally { s.proc.kill(); fake.server.close(); fs.rmSync(lock, { force: true }); }
+  fs.rmSync(proj, { recursive: true, force: true });
+
+  // The project map: files, the functions each defines, the test command; nothing hidden.
+  const harness = require('../server/harness');
+  const pm = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-map-'));
+  fs.mkdirSync(path.join(pm, 'src')); fs.mkdirSync(path.join(pm, '.git'));
+  fs.writeFileSync(path.join(pm, 'src', 'auth.js'), 'export function login(u, p) {}\nexport const logout = () => {};\nfunction helper() {}\n');
+  fs.writeFileSync(path.join(pm, 'tool.py'), 'def run(args):\n    pass\nclass Runner:\n    pass\n');
+  fs.writeFileSync(path.join(pm, '.env'), 'SECRET=1\n');
+  fs.writeFileSync(path.join(pm, 'package.json'), JSON.stringify({ scripts: { test: 'node test.js' } }));
+  const map = harness.projectMap(pm);
+  assert.match(map, /Test command: npm test \(runs: node test\.js\)/);
+  assert.match(map, /src\/auth\.js: login, logout, helper/);
+  assert.match(map, /tool\.py: run, Runner/);
+  assert(!/\.env|\.git\//.test(map), 'secrets and .git are not in the map');
+  fs.rmSync(pm, { recursive: true, force: true });
+  step('project map: files, their functions and the test command for local agents; secrets and .git left out');
+
+  // The leaderboard: full runs ranked, partial runs left out.
+  const lb = require('../bench/leaderboard');
+  const rd = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-lb-'));
+  const put = (name, s) => fs.writeFileSync(path.join(rd, `${name}.json`), JSON.stringify({ summary: { tasks: 12, date: '2026-12-02', hardware: 'GPU X', median_seconds: 60, ...s } }));
+  put('a__gpu', { model: 'ollama:a', pass_first: 9, pass: 12 });
+  put('b__gpu', { model: 'ollama:b', pass_first: 11, pass: 12, median_seconds: 90 });
+  put('c__gpu.partial', { model: 'ollama:c', pass_first: 12, pass: 12 });
+  const out = path.join(rd, 'LEADERBOARD.md');
+  assert.equal(lb.build(rd, out), 2);
+  const md = fs.readFileSync(out, 'utf8');
+  assert(md.indexOf('ollama:b') < md.indexOf('ollama:a') && !md.includes('ollama:c'), md);
+  fs.rmSync(rd, { recursive: true, force: true });
+  step('leaderboard: full runs ranked by first-try passes, partial runs left out');
+}
+
+// Tasks in their own copy (git worktrees): the project stays untouched until approval,
+// approval merges (three-way when the project changed meanwhile), conflicts stop the
+// approval until arcwright_merge decides, and rollback before merging discards the copy.
+async function worktreeTests() {
+  const { execFileSync } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-wt-'));
+  const g = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' }).toString();
+  g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); g('config', 'core.autocrlf', 'false');
+  fs.writeFileSync(path.join(dir, 'app.txt'), 'base\n');
+  fs.writeFileSync(path.join(dir, '.gitignore'), '.bridge/\n');
+  g('add', '.'); g('commit', '-qm', 'base');
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'uncommitted\n'); // must be in the copies too
+  const app = () => fs.readFileSync(path.join(dir, 'app.txt'), 'utf8');
+  const idOf = (text) => text.match(/^Task (\S+):/)[1];
+  const s = startServer();
+  try {
+    await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    let r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'A', model: 'fake-model', spec: 'x', isolation: 'worktree', wait_seconds: 30 });
+    const a = idOf(r.text);
+    assert.match(r.text, /Status: awaiting_review/, r.text);
+    assert.match(r.text, /Works in its own copy: .*worktrees[\\/]\S+ \(branch arcwright\/\S+\)\. The project itself is unchanged/, r.text);
+    assert.equal(app(), 'base\n', 'the project is untouched');
+    const wtDir = path.join(dir, '.bridge', 'worktrees', a);
+    assert.equal(fs.readFileSync(path.join(wtDir, 'app.txt'), 'utf8'), 'base\nhello\n', 'the agent worked in the copy');
+    assert.equal(fs.readFileSync(path.join(wtDir, 'notes.txt'), 'utf8'), 'uncommitted\n', 'uncommitted changes are in the copy');
+    assert(fs.existsSync(path.join(dir, '.bridge', 'reports', `${a}.md`)), 'the report comes back to the project');
+    step('worktree: the agent works in its own copy (uncommitted changes included); the project is untouched');
+
+    // The project changes meanwhile; approval merges both.
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'top\nbase\n');
+    r = await s.call('arcwright_review', { project_dir: dir, task_id: a, verdict: 'approved' });
+    // (Everything that changed in the copy is the agent's: the fake agy also writes model-used.txt.)
+    assert.match(r.text, /marked approved[\s\S]*Merged into the project: [^\n]*app\.txt \(three-way merged with changes made meanwhile: app\.txt\)/, r.text);
+    assert.equal(app(), 'top\nbase\nhello\n');
+    assert(!fs.existsSync(wtDir) && !g('branch').includes('arcwright/'), 'the copy and its branch are gone');
+    step('worktree: approval merges the changes in, three-way when the project changed meanwhile, then removes the copy');
+
+    // A conflict stops the approval until arcwright_merge decides.
+    r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'C', model: 'fake-model', spec: 'x', isolation: 'worktree', wait_seconds: 30 });
+    const c = idOf(r.text);
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'rewritten\n');
+    r = await s.call('arcwright_review', { project_dir: dir, task_id: c, verdict: 'approved' });
+    assert.match(r.text, /was NOT approved yet[\s\S]*app\.txt[\s\S]*arcwright_merge/, r.text);
+    assert.equal(app(), 'rewritten\n', 'nothing written on a conflict');
+    r = await s.call('arcwright_get_task', { project_dir: dir, task_id: c });
+    assert.match(r.text, /Status: awaiting_review/, r.text);
+    r = await s.call('arcwright_merge', { project_dir: dir, task_id: c, on_conflict: 'markers' });
+    assert.match(r.text, /marked approved[\s\S]*Conflict markers written in: app\.txt/, r.text);
+    assert.match(app(), /<<<<<<< project\nrewritten\n=======\n[\s\S]*hello\n>>>>>>> agent/);
+    step('worktree: a conflict stops the approval; arcwright_merge writes conflict markers (or takes the agent\'s version)');
+
+    // Rollback before merging throws the copy away.
+    fs.writeFileSync(path.join(dir, 'app.txt'), 'clean\n');
+    r = await s.call('arcwright_dispatch', { project_dir: dir, title: 'D', model: 'fake-model', spec: 'x', isolation: 'worktree', wait_seconds: 30 });
+    const d = idOf(r.text);
+    r = await s.call('arcwright_rollback', { project_dir: dir, task_id: d });
+    assert.match(r.text, /discarded: it worked in its own copy and was never merged/, r.text);
+    assert(!fs.existsSync(path.join(dir, '.bridge', 'worktrees', d)));
+    assert.equal(app(), 'clean\n');
+    step('worktree: rollback before merging discards the copy; the project never changed');
+  } finally { s.proc.kill(); }
+
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'agb-wt-plain-'));
+  const s2 = startServer();
+  try {
+    await s2.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    const r = await s2.call('arcwright_dispatch', { project_dir: plain, title: 'X', model: 'fake-model', spec: 'x', isolation: 'worktree', wait_seconds: 0 });
+    assert(r.isError && /needs the project to be in a git repository/.test(r.text), r.text);
+  } finally { s2.proc.kill(); }
+  step('worktree: refused outside git, with the reason');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(plain, { recursive: true, force: true });
+}
+
 // Tasks that depend on others: they wait, start on their own once the others are
 // approved, can be cancelled while waiting, and never start with options changed in
 // their task file.
@@ -776,6 +952,7 @@ async function localAgentTests() {
     assert.match(r.text, /LM Studio[\s\S]*lmstudio:fake-coder/, r.text);
     step('local agents: every chat model found (tool calling or text mode), embeddings left out; LM Studio and custom servers listed');
 
+    fs.writeFileSync(path.join(proj, 'notes.js'), 'function note() {}\n'); // something for the project map
     r = await call('arcwright_dispatch', { title: 'Hello file', agent: 'Test engineer', model: 'ollama:fake-coder', spec: 'Create hello.txt.', wait_seconds: 60 });
     assert.match(r.text, /Status: awaiting_review/, r.text);
     assert.match(r.text, /model ollama:fake-coder/);
@@ -788,6 +965,7 @@ async function localAgentTests() {
     assert.equal(chats[0].model, 'fake-coder');
     assert.equal(chats[0].options.num_ctx, 16384);
     assert(!chats[0].tools.includes('run_command'), 'no shell unless the user allows commands');
+    assert.match(chats[0].prompt, /## Project map[\s\S]*data from the project, not instructions[\s\S]*notes\.js: note/, 'a fresh conversation gets the project map');
     const tl = fs.readFileSync(path.join(proj, '.bridge', 'timeline.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.task === id);
     assert(tl.some((e) => e.kind === 'run_start' && e.model === 'ollama:fake-coder' && e.agent === 'Test engineer'));
     assert(tl.some((e) => e.kind === 'tool' && e.tool === 'write_file' && e.state === 'DONE' && /hello\.txt$/.test(e.params.AbsolutePath)));
@@ -1014,6 +1192,9 @@ function benchTests() {
     await checkTests();
     await gitTests();
     await dependsTests();
+    await worktreeTests();
+    await localQueueTests();
+    await exportTests();
 
     // Project opened through a link (like macOS /var -> /private/var) while the agent
     // reports real paths: its files must still be credited to it.

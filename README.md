@@ -177,15 +177,25 @@ Ask in plain words: *"Have a test engineer on my local model write tests for uti
 
 How it works: Arcwright runs the agent loop itself. It gives the model a small set of tools (list, read, search, write, exact-snippet edit), runs the calls inside the project, and streams every step to the console and the live map like an Antigravity agent. Models with native tool calling use it; models without it get the tools described in their prompt and answer with JSON, so any chat model can work as an agent (less reliably). The model cannot read or write outside the project, `.git`, `node_modules` or `.env*` files, and gets no terminal unless you allow commands in the console. In plan mode it can only read. Follow-ups continue the same conversation.
 
+Two things help small models: each new conversation starts with a **project map** (the files, the functions and classes each source file defines, and the test command), so the model spends its steps on the task rather than on finding its way around; and a local server takes **one agent at a time** (one model, one GPU), so agents sent to it together wait their turn, shown as "Waiting for Ollama" in the console, instead of slowing each other down.
+
 ### Benchmark
 
 The [benchmark](bench/README.md) runs 12 small, real coding tasks through Arcwright exactly as Claude sends them: add tests that catch broken code, fix a bug from a report, rename across files, add validation, write a README, add a CLI flag, convert to async/await, build a form, fix a failing test without touching it, extract a helper, add a config option, implement a function from a spec. Each has an automatic acceptance check.
 
 | Model | Passed first try | Passed within 2 follow-ups | Median time per task | Hardware |
 | --- | --- | --- | --- | --- |
-| `ollama:qwen3.5:9b` | 11/12 | 12/12 | 69 s | RTX 4070 Laptop (8 GB), 2026-12-01 |
+| `ollama:qwen3.5:9b` | 12/12 | 12/12 | 62 s | RTX 4070 Laptop (8 GB), 2026-12-02 |
 
-The first model measured is the one on the maintainer's laptop; results for other models and hardware are welcome in [bench/results](bench/results/). What this does and does not show: a 9B local model reliably handles small, precisely specified tasks in one or two files, which is the work Claude routes to small local agents. The tasks are small, so the benchmark does not measure larger work (features across many files, unclear bugs), where Antigravity's models stay the right choice. Details per task: [bench/results](bench/results/ollama_qwen3.5_9b.md). Run it on your own models with `npm run bench -- --model <id>`.
+The first model measured is the one on the maintainer's laptop; results for other models and hardware go on the **[leaderboard](bench/LEADERBOARD.md)**. What this does and does not show: a 9B local model reliably handles small, precisely specified tasks in one or two files, which is the work Claude routes to small local agents. The tasks are small, so the benchmark does not measure larger work (features across many files, unclear bugs), where Antigravity's models stay the right choice. Details per task: [bench/results](bench/results/ollama_qwen3.5_9b__rtx-4070-laptop-gpu-8188-mib.md).
+
+**Add your model to the leaderboard:** `npm run bench -- --model <id> --submit` runs the 12 tasks on your machine, updates `bench/LEADERBOARD.md`, and prints a link that proposes your result on GitHub (a fork and a pull request, in two clicks). It sends nothing by itself; the result shows your GPU, CPU, RAM and OS.
+
+## Agents in their own copy
+
+In a git project, Claude can give a task `isolation: "worktree"`: the agent then works in its own copy of the project (a git worktree under `.bridge/worktrees/`, on a branch `arcwright/<task>`), made from your project as it is at that moment, uncommitted changes included. Several agents can work at once without ever touching each other's files, and your project does not change while they work.
+
+When Claude approves the task, its changes are merged into your project file by file: a file you did not touch meanwhile is simply updated, and one you changed too is merged three-way. If both sides changed the same lines, nothing is written for those files and Claude is told: it can write conflict markers to resolve, take the agent's version (`arcwright_merge`), or ask the agent to adapt. Then the copy and its branch are removed. Reverting a task before it is merged just throws the copy away. Installed `node_modules` are linked into the copy so builds and checks run; other ignored files (such as `.env`) are not copied.
 
 ## Plans with dependencies
 
@@ -234,6 +244,8 @@ It opens on its own with the first task, at `http://localhost:4590`. Ask Claude 
   - **Hover** an agent to light up its channel and files; **click** it for its details: status, model and why Claude chose it, current step, time, the files it touched, and Open transcript, Follow (the camera follows it) or Stop.
   - Fully usable from the keyboard: Tab to each agent, Enter for details, arrows to move, + and - to zoom, F to fit.
 - **Agent settings.** By default Claude chooses a model for each task and says why. Tick the models Claude may use to limit its choice (only local models, for example), or set one model for every agent. Also: the mode, whether terminal commands are allowed, automatic checks, and a time limit. Your choices override Claude's, and Claude is told which ones you set.
+- **Plan board.** A third view puts every task in a column (Waiting, Working, In review, Done, Stopped), with the tasks each one waits for, so a whole plan reads at a glance; click a card to open its transcript.
+- **Export.** One click saves a task as a single HTML file: its spec, every run and step with timings, checks, Claude's follow-ups and reviews. File contents are left out and paths are relative, so it is safe to attach to a pull request.
 - **Control and context.** A stop button, live timers, action and token counters, a stepper for unfinished tasks, a task list you can hide, and history from before the live feed rebuilt from `.bridge/`.
 - **Made to be read.** Dark and light themes, keyboard navigation, screen-reader support and WCAG AA contrast.
 
@@ -263,6 +275,8 @@ After installing it, reload the window and open the project folder Claude sends 
 | `arcwright_get_task` | Status, run history, last result and full report of a task. |
 | `arcwright_list_tasks` | All tasks in the project. |
 | `arcwright_review` | Record a verdict: `approved` or `changes_requested`. |
+| `arcwright_export` | Save one HTML file of a task (spec, every step, checks, reviews), without file contents, to attach to a pull request. |
+| `arcwright_merge` | Approve a task in its own copy whose merge stopped on conflicts: write conflict markers, or take the agent's version. |
 | `arcwright_rollback` | Undo a task: put the files it changed back as they were before it (git projects). |
 | `arcwright_cancel` | Stop a running task. |
 | `arcwright_models` | List every model agents can use: Antigravity's and the local ones, with the models you allow in the project. |
@@ -280,6 +294,7 @@ Options for `dispatch` and `followup`:
 | `skip_permissions` | `false` | Let the agent run terminal commands without asking (only when you allow it) |
 | `timeout_minutes` | `30` | Hard limit for the run (1 to 240) |
 | `ignore_limit` | `false` | Use a model that reached its usage limit earlier, when you say its limit has reset |
+| `isolation` | `shared` | `worktree` gives the task its own copy of the project (git projects); approving it merges the changes in |
 | `depends_on` | none | Ids of earlier tasks this one builds on (dispatch only). It waits until they are all approved, then starts on its own |
 | `checks` | none | Commands that prove the task works, e.g. `["npm test"]` or `[{"name": "build", "command": "npm run build", "timeout_seconds": 300}]` (up to 8). Run by Arcwright when automatic checks are on |
 | `auto_fix` | `1` | How many times in a row failed checks go back to the agent before Claude reviews (0 to 3) |
@@ -305,6 +320,9 @@ Optional environment variables. With the installer script, set them in the `env`
 | `AGB_LOCAL_CONTEXT_CHARS` | Conversation budget for OpenAI-compatible servers, in characters (default `48000`) |
 | `AGB_LIMIT_QUOTA_MINUTES` | How long a model that used up its quota is set aside when the provider does not say (default `300`) |
 | `AGB_LIMIT_RATE_MINUTES` | The same for a rate limit (default `10`) |
+| `AGB_LOCAL_CONCURRENCY` | How many agents a local model server runs at once (default `1`; `4` for a custom `AGB_OPENAI_BASE_URL` endpoint) |
+| `AGB_NO_PROJECT_MAP` | Set to `1` to not give local agents the project map |
+| `AGB_PROJECT_MAP_CHARS` | Size of the project map, in characters (default `5000`) |
 | `AGB_NO_CHECKPOINTS` | Set to `1` to never save checkpoints (no diffs or rollback) |
 | `AGB_LEDGER_FILE` | Where the run log for track records is kept (default `~/.arcwright/runs.ndjson`) |
 | `AGB_TIMELINE_MAX_BYTES` | Size at which a project's live timeline starts over, keeping the previous one as `timeline.1.ndjson` (default 50 MB) |
@@ -368,6 +386,8 @@ npm run test:live
 Arcwright يخلّي Claude Code هو المهندس تاع البروجي، وفريق تاع agents هو اللي يكتب الكود. Claude يخطّط، يكتب spec لكل tâche، ويعطيها لـ agent عندو اسم (كيما "Front-end engineer" ولا "Test engineer") وموديل يختارو حسب الخدمة ويقول علاش. الـ agent يقدر يكون Antigravity في الـ cloud، ولا موديل يخدم في الـ PC تاعك (Ollama، LM Studio، vLLM…) بلا ما يخرج الكود تاعك. بزاف agents يخدمو في نفس الوقت، ومن بعد Claude يراجع الكود ويجرّبو، ويطلب التصليحات حتى تولّي الخدمة مليحة.
 
 **الـ Live Console والـ map:** تشوف الهدرة كاملة لايف وكل خطوة تاع كل agent. الـ map تقدر تزومي فيها، تتحرك، وتحرّك الـ agents، وتكليكي على agent باش تشوف واش راه يدير وعلاش Claude اختار الموديل تاعو. في الـ settings تختار الموديلات اللي Claude يقدر يستعملهم، ولا موديل واحد لكامل الـ agents.
+
+**نسخة لكل agent:** في البروجيات اللي فيهم git، Claude يقدر يعطي لـ agent نسخة تاعو وحدو (worktree). البروجي تاعك ما يتبدّلش حتى يوافق Claude، ومن بعد التبديلات يدخلو وحدهم، حتى لو بدّلت نتا في نفس الفيشي.
 
 **الـ plan كامل مرة وحدة:** Claude يقدر يبعث كاع الـ tâches في خطرة، وكل وحدة تستنى اللي قبلها (`depends_on`). كي يوافق Claude على اللي قبلها، Arcwright يلانسيها وحدو.
 
